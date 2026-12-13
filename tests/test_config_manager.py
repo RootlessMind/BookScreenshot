@@ -29,8 +29,8 @@ def test_creates_default_json_files(tmp_path):
     assert paths.settings_file.exists()
     assert paths.shortcuts_file.exists()
     assert paths.profiles_file.exists()
-    assert manager.load_settings()["interface_mode"] == "simple"
-    assert "capture_all_monitors" in manager.load_shortcuts()["shortcuts"]
+    assert "default_delay_ms" in manager.load_settings()
+    assert "shot_all" in manager.load_shortcuts()["shortcuts"]
 
 
 def test_saves_and_reloads_settings(tmp_path):

@@ -28,8 +28,10 @@ What happened instead?
 
 - BookScreenshot version:
 - Windows version:
-- Python version:
+- Screen resolution and scaling:
+- Reader app and profile:
 - Installation method: (Source / Executable)
+- Python version (source only):
 
 ## Screenshots or logs
 

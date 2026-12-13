@@ -4,7 +4,28 @@ All notable changes to BookScreenshot will be documented here.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0-rc.1] - 2026-12-12
+
+First release candidate for 1.0.0.
+
+### Added
+- Graphical interface with light and dark themes.
+- Screenshot tool with several capture modes, an editor, global shortcuts and tray support.
+- Watermarks for PDFs and screenshots, with Persian and Arabic support.
+- PDF creation from your own images.
+- Resume for stopped or interrupted captures.
+- Visual editor for reader profiles, and Ketabrah profiles.
+- Arrow-key page turning and pauses at several pages.
+- WebP format, size estimate and free-space check.
+- Optional notification sounds.
+- Settings export and import.
+
+### Changed
+- The app is now distributed as a portable folder instead of a single executable.
+- Built-in reader profiles were measured again.
+
+### Removed
+- The console (terminal) interface.
 
 ## [0.1.1] - 2026-11-26
 
