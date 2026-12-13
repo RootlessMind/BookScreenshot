@@ -1,0 +1,267 @@
+"""Make a PDF from a folder of images."""
+
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import threading
+import tkinter as tk
+from tkinter import filedialog, ttk
+from typing import TYPE_CHECKING
+
+from .. import imagepdf
+from .. import legacy_capture as legacy
+from .. import watermark as wm
+from ..audio import SoundEvent
+from .fs import open_folder
+from .rtl_text import RtlEntry
+from .widgets import PillButton, Switch
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .app import App
+
+LOGGER = logging.getLogger("bookscreenshot.gui")
+
+
+class ImagesPdfPage(tk.Frame):
+    """The "Images → PDF" tab."""
+
+    def __init__(self, parent: tk.Misc, app: App):
+        super().__init__(parent)
+        self.app = app
+        s = app.scale
+        self.images: list[str] = []
+        self.pdf_dir = app.pdf_dir  # "" = next to the images
+        self._pdf_dir_chosen_here = False
+        self._queue: queue.Queue = queue.Queue()
+        self._busy = False
+        self._last_folder = ""
+        self.configure(bg=app.themer.p["bg"])
+        app.themer.track(self, bg="bg")
+        body = app._frame(self, bg="bg")
+        body.pack(anchor="n", padx=int(26 * s), pady=int(22 * s))
+        wrap = int(520 * s)
+        app._label(body, "Make a PDF from images", bg="bg", font=app.fonts.heading).pack(anchor="w")
+        app._label(
+            body, "Pick a folder with your images. They are added in file-name order "
+            "(page_2 comes before page_10). Your images are never changed.",
+            role="muted", bg="bg", font=app.fonts.small, justify="left", wraplength=wrap,
+        ).pack(anchor="w", pady=(int(4 * s), int(14 * s)))  # fmt: skip
+
+        self.folder_var = tk.StringVar()
+        self._path_row(body, "Images folder", self.folder_var, self._browse_folder)
+        self.count_label = app._label(
+            body, "", role="muted", bg="bg", font=app.fonts.small, justify="left", wraplength=wrap
+        )
+        self.count_label.pack(anchor="w", pady=(4, int(12 * s)))
+
+        app._label(body, "PDF file name", role="muted", bg="bg", font=app.fonts.small).pack(
+            anchor="w"
+        )
+        self.name_var = tk.StringVar()
+        RtlEntry(body, app, self.name_var).pack(fill="x", pady=(3, int(12 * s)))
+        self.out_var = tk.StringVar()
+        self._path_row(
+            body,
+            "Save the PDF in",
+            self.out_var,
+            self._browse_out,
+            extra=("Default", self._default_out),
+        )
+        self._show_out()
+
+        row = app._frame(body, bg="bg")
+        row.pack(fill="x", pady=(int(16 * s), 0))
+        has_rules = any(rule.enabled for rule in app.watermark_rules)
+        self.wm_switch = Switch(
+            row, app.themer, s, has_rules and app.watermark_enabled, parent_bg="bg"
+        )
+        self.wm_switch.pack(side="right")
+        left = app._frame(row, bg="bg")
+        left.pack(side="left")
+        app._label(left, "Add my watermarks", bg="bg").pack(anchor="w")
+        self.wm_hint = app._label(
+            left, "", role="muted", bg="bg", font=app.fonts.small
+        )  # fmt: skip
+        self.wm_hint.pack(anchor="w")
+        self._sync_watermarks(initial=True)
+
+        self.status = app._label(
+            body, "", bg="bg", font=app.fonts.small, justify="left", wraplength=wrap
+        )
+        self.status.pack(anchor="w", pady=(int(14 * s), 0))
+        buttons = app._frame(body, bg="bg")
+        buttons.pack(fill="x", pady=(int(14 * s), 0))
+        self.go = PillButton(
+            buttons, app.themer, s, "Create PDF", self._create, kind="primary", font=app.fonts.bold,
+            parent_bg="bg", height=38, min_width=130,
+        )  # fmt: skip
+        self.go.pack(side="right")
+        self.go.set_enabled(False)
+        self.open_button = PillButton(
+            buttons, app.themer, s, "Open folder", self._open, font=app.fonts.base, parent_bg="bg",
+            height=38,
+        )  # fmt: skip
+        self._result_folder = ""
+        self.after(100, self._poll)
+
+    def on_show(self) -> None:
+        """Pick up changes made in the Watermarks and Settings tabs."""
+        self._sync_watermarks()
+        if not self._pdf_dir_chosen_here:
+            self.pdf_dir = self.app.pdf_dir
+            self._show_out()
+
+    def _sync_watermarks(self, initial: bool = False) -> None:
+        app = self.app
+        has_rules = any(rule.enabled for rule in app.watermark_rules)
+        self.wm_hint.configure(
+            text="Uses the ticked watermarks from the Watermarks tab."
+            if has_rules
+            else "Set up watermarks in the Watermarks tab first."
+        )
+        if not has_rules:
+            self.wm_switch.set(False)
+        elif initial:
+            self.wm_switch.set(app.watermark_enabled)
+
+    # -- helpers ----------------------------------------------------------------------
+
+    # -- helpers ----------------------------------------------------------------------
+
+    def _path_row(self, parent, title, var, browse, extra=None) -> None:
+        app, s = self.app, self.app.scale
+        app._label(parent, title, role="muted", bg="bg", font=app.fonts.small).pack(anchor="w")
+        row = app._frame(parent, bg="bg")
+        row.pack(fill="x", pady=(3, 0))
+        ttk.Entry(
+            row, textvariable=var, state="readonly", style="Field.TEntry", font=app.fonts.small
+        ).pack(side="left", fill="x", expand=True)
+        PillButton(
+            row, app.themer, s, "Browse…", browse, font=app.fonts.base, parent_bg="bg", height=32
+        ).pack(side="left", padx=(8, 0))
+        if extra:
+            PillButton(
+                row,
+                app.themer,
+                s,
+                extra[0],
+                extra[1],
+                font=app.fonts.base,
+                parent_bg="bg",
+                height=32,
+            ).pack(side="left", padx=(6, 0))
+
+    def _show_out(self) -> None:
+        self.out_var.set(self.pdf_dir or "Default (inside the images folder)")
+
+    def _default_out(self) -> None:
+        self.pdf_dir = ""
+        self._pdf_dir_chosen_here = True
+        self._show_out()
+
+    def _browse_out(self) -> None:
+        chosen = filedialog.askdirectory(
+            parent=self.winfo_toplevel(), title="Save the PDF in", mustexist=False
+        )
+        if chosen:
+            self.pdf_dir = chosen
+            self._pdf_dir_chosen_here = True
+            self._show_out()
+
+    def _browse_folder(self) -> None:
+        chosen = filedialog.askdirectory(
+            parent=self.winfo_toplevel(), title="Choose the folder with your images"
+        )
+        if chosen:
+            self.set_folder(chosen)
+
+    def set_folder(self, folder: str) -> None:
+        self._last_folder = folder
+        self.folder_var.set(folder)
+        self.images = imagepdf.list_images(folder)
+        if self.images:
+            first, last = (os.path.basename(self.images[0]), os.path.basename(self.images[-1]))
+            self.count_label.configure(
+                text=f"{len(self.images)} image{'s' if len(self.images) != 1 else ''} found: "
+                f"from {first} to {last}",
+                fg=self.app.themer.p["muted"],
+            )  # fmt: skip
+            self.name_var.set(os.path.basename(folder.rstrip("/\\\\")) or "Images")
+        else:
+            self.count_label.configure(
+                text="No images found in this folder "
+                "(PNG, JPG, BMP, TIFF, WebP and GIF are supported).",
+                fg=self.app.themer.p["danger"],
+            )  # fmt: skip
+        self.go.set_enabled(bool(self.images) and not self._busy)
+        self.status.configure(text="")
+        self.open_button.pack_forget()
+
+    # -- creating ---------------------------------------------------------------------
+
+    def _create(self) -> None:
+        if self._busy or not self.images:
+            return
+        name = legacy.clean_name(self.name_var.get().strip() or "Images")
+        folder = self.pdf_dir or self._last_folder
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as exc:
+            self.status.configure(
+                text=f"Could not use that folder: {exc}", fg=self.app.themer.p["danger"]
+            )
+            return
+        pdf_path = legacy.unique_file_path(folder, name + ".pdf")
+        rules = list(self.app.watermark_rules) if self.wm_switch.get() else []
+        self._busy = True
+        self.go.set_enabled(False)
+        self.status.configure(
+            text=f"Creating the PDF from {len(self.images)} images…", fg=self.app.themer.p["muted"]
+        )
+        images = list(self.images)
+
+        def work() -> None:
+            try:
+                result = wm.build_pdf(images, pdf_path, rules)
+                self._queue.put(("ok", pdf_path, len(images), result))
+            except Exception as exc:
+                LOGGER.exception("PDF from images failed")
+                self._queue.put(("error", str(exc)))
+
+        threading.Thread(target=work, name="ImagesToPdf", daemon=True).start()
+
+    def _poll(self) -> None:
+        try:
+            item = self._queue.get_nowait()
+        except queue.Empty:
+            if self.winfo_exists():
+                self.after(100, self._poll)
+            return
+        self._busy = False
+        self.go.set_enabled(bool(self.images))
+        p = self.app.themer.p
+        if item[0] == "ok":
+            _kind, path, count, result = item
+            marks = (
+                f" Watermark on page(s) {', '.join(map(str, result.applied_pages[:6]))}."
+                if result.applied_pages
+                else ""
+            )
+            notes = "\n" + "\n".join(result.warnings) if result.warnings else ""
+            self.status.configure(
+                text=f"PDF created with {count} pages:\n{path}{marks}{notes}", fg=p["ok"]
+            )
+            self._result_folder = os.path.dirname(path)
+            self.open_button.pack(side="right", padx=(0, 8), before=self.go)
+            self.app.audio.notify(SoundEvent.PDF_GENERATED)
+        else:
+            self.status.configure(text=f"The PDF could not be created: {item[1]}", fg=p["danger"])
+            self.app.audio.notify(SoundEvent.CAPTURE_FAILED)
+        if self.winfo_exists():
+            self.after(100, self._poll)
+
+    def _open(self) -> None:
+        if self._result_folder:
+            open_folder(self._result_folder)

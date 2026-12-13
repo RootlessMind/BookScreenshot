@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .hotkeys import default_shortcuts
 from .paths import AppPaths
 
 LOGGER = logging.getLogger("bookscreenshot.config")
@@ -15,7 +16,6 @@ CONFIG_VERSION = 1
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "config_version": CONFIG_VERSION,
-    "interface_mode": "simple",
     "default_image_format": "JPEG",
     "jpeg_quality": 95,
     "default_delay_ms": 300,
@@ -27,16 +27,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
 DEFAULT_SHORTCUTS: dict[str, Any] = {
     "config_version": CONFIG_VERSION,
+    "global_enabled": True,
     "shortcuts": {
-        "capture_current_target": {"enabled": True, "combination": "CTRL+ALT+1", "scope": "global"},
-        "capture_primary_monitor": {
-            "enabled": True,
-            "combination": "CTRL+ALT+2",
-            "scope": "global",
-        },
-        "capture_all_monitors": {"enabled": True, "combination": "CTRL+ALT+3", "scope": "global"},
-        "select_region": {"enabled": True, "combination": "CTRL+ALT+4", "scope": "global"},
-        "select_window": {"enabled": True, "combination": "CTRL+ALT+5", "scope": "global"},
+        **default_shortcuts(),
         "cancel_operation": {"enabled": True, "combination": "ESC", "scope": "application"},
     },
 }

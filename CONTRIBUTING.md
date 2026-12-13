@@ -22,6 +22,18 @@ Feature suggestions are welcome. Please explain:
 - Why it would be useful.
 - How you think it should work.
 
+## Development Setup
+
+```powershell
+py -m pip install -e ".[dev]"
+```
+```powershell
+py -m ruff check src tests
+```
+```powershell
+py -m pytest
+```
+
 ## Submitting Code Changes
 
 1. Fork the repository.

@@ -1,0 +1,19 @@
+BookScreenshot default notification sounds
+==========================================
+
+Files: capture_started.wav, capture_paused.wav, capture_resumed.wav,
+       capture_completed.wav, capture_failed.wav, pdf_generated.wav
+
+These sounds were created specifically for BookScreenshot. They are synthesized
+from scratch with the script tools/generate_default_sounds.py (sine tones only,
+Python standard library). They contain no recordings, samples, melodies or audio
+from any other application or third party.
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+
+To the extent possible under law, the author(s) of these sound files have waived
+all copyright and related or neighboring rights to them. You may copy, modify,
+distribute and use the work, even for commercial purposes, all without asking
+permission.
+
+Full legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode

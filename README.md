@@ -1,92 +1,63 @@
 # BookScreenshot
 
-Download the latest release from the [Releases page](https://github.com/RootlessMind/BookScreenshot/releases). The standalone Windows executable does not require a separate Python installation.
+[![Version](https://img.shields.io/badge/version-1.0.0--rc.1-blue)](https://github.com/RootlessMind/BookScreenshot/releases)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[![Version](https://img.shields.io/badge/version-0.1.1%20Alpha-blue)](https://github.com/RootlessMind/BookScreenshot/releases/tag/v0.1.1)
+**Capture book pages from a reader app and turn them into a PDF.**
 
-**A customizable screenshot automation tool for capturing pages, organizing batches, and generating PDFs.**
+BookScreenshot is a portable Windows app. It turns the pages of a book in your reader, takes a
+screenshot of each one and combines them into a PDF. It also works as a general screenshot tool.
 
-BookScreenshot is a Windows-focused screenshot automation application designed primarily for capturing books, documents, web pages, and other on-screen content.
+## Features
 
-The project aims to provide a flexible and reliable tool that gives users control over how screenshots are captured, organized, processed, and converted into PDFs.
+- **Book capture:** automatic page turning (mouse click or arrow key), pauses at chosen pages,
+  and resume for stopped or interrupted captures.
+- **Reader profiles:** built in for Fidibo, Ketabrah and Taaghche, plus your own, with a visual
+  editor for the capture area and click points.
+- **Screenshots:** full screen, all monitors, region, window, window content, last region and
+  delayed, with global shortcuts and an editor.
+- **PDF tools:** make a PDF during capture or from your own images, and add text or image
+  watermarks to selected pages.
+- **Formats:** PNG, JPEG and WebP, with an estimate of the size and free space.
+- **Persian and Arabic:** right-to-left text in names and watermarks.
+- **Comfort:** light and dark themes, system tray, optional sounds, settings export and import.
 
-BookScreenshot is currently in **Alpha development**. The existing capture workflow is functional, while its architecture and additional features are being developed incrementally.
+## Download and run
 
-## ✨ Current Features
+1. Download the latest ZIP from the [Releases page](https://github.com/RootlessMind/BookScreenshot/releases).
+2. Extract the whole folder to a place you can write to, such as your Desktop or Documents.
+3. Run `BookScreenshot-<version>.exe`. Python is not needed.
 
-The current version includes:
+The program is not code-signed, so Windows SmartScreen may warn you the first time.
 
-- **Book Capture:** An automated workflow for capturing pages.
-- **Configurable Capture:** Configure capture settings before starting an operation.
-- **Image Configuration:** Configure screenshot formats, image quality, cropping, and excluded areas.
-- **Keyboard Navigation:** Use ESC to navigate backward through supported setup steps.
-- **Focus Management:** Improved focus restoration between the reader application and the console.
-- **Capture Pause Intervals:** Pause an operation after a user-defined number of screenshots and resume it.
-- **PDF Generation:** Convert captured screenshots into PDF documents.
-- **Screenshot Retention:** Choose whether to keep or delete captured screenshots after PDF generation or when PDF creation is declined.
-- **Reusable Profiles:** Save and reuse settings through JSON configuration profiles.
-- **Logging:** Application logging for troubleshooting and diagnosing errors.
-- **Modular Architecture:** A package structure designed to support future functionality.
+**Portable:** settings, logs, captures and screenshots stay in the program's own folder. To move
+your settings to a new version, use **Settings → Backup → Export**, then **Import**.
 
-Some features are still handled by the original capture workflow and have not yet been integrated into a new interface.
+## Quick start
 
-## 🗺️ Planned Features
+1. Open your book in the reader and go to the first page.
+2. In BookScreenshot, choose the reader profile and enter the number of pages.
+3. Press **Start capture** and leave the mouse and keyboard alone.
 
-The following functionality is planned for future releases:
+Press **Esc** to stop. A stopped capture can be continued from the **Sessions** tab.
 
-- **General Screenshot:** Capture full screens, individual monitors, selected regions, windows, and client areas.
-- **Batch Management:** Organize screenshots into sequential batches with configurable naming and storage options.
-- **Interrupted Capture Recovery:** Offer the option to resume or cancel an operation stopped using ESC or the corner fail-safe.
-- **Session Recovery:** Save unfinished jobs and resume them after restarting the application.
-- **PDF Organization:** Generate individual PDFs for each batch and one combined PDF.
-- **Simple and Advanced Modes:** Provide both an accessible interface and detailed configuration options.
-- **Custom Shortcuts:** Customize keyboard shortcuts.
+## Requirements and limitations
 
-## 🖥️ Operating Modes
+- Windows 10 or 11.
+- Built-in profiles were measured at 1920 × 1080 (and 1080 × 1920) with 100% scaling. The 2K and
+  4K values are calculated from these and have not been tested.
+- Arrow-key page turning does not work in Ketabrah and some other readers.
+- MP3, FLAC and OGG sounds, and adding watermarks to an existing PDF, need an optional component.
+  The app downloads it only when you ask.
 
-Two operating modes are planned:
+## Run from source
 
-**Simple Mode**
+Requires Python 3.13 or newer and Git. The commands use Python 3.13; with a newer version, change
+`-3.13` to match.
 
-A straightforward interface for users who want to start capturing without dealing with extensive configuration.
+### PowerShell, step by step
 
-**Advanced Mode**
-
-Provides access to detailed settings, capture behavior, shortcut customization, image options, batch management, and other advanced features.
-
-Neither mode is currently implemented as a separate interface.
-
-## 📦 Optional Modules
-
-BookScreenshot is being designed with a modular architecture. Additional functionality may be distributed through separately installable modules.
-
-Planned modules include:
-
-| Module | Purpose |
-|---|---|
-| OCR | Extract searchable text from captured pages. |
-| Image Processing | Additional image enhancement and processing tools. |
-| Remote Monitoring | Monitor and manage capture sessions remotely. |
-
-These modules are planned and are not currently available.
-
-## 🚀 Getting Started
-
-### Requirements
-
-- Windows 10 or Windows 11
-- Python 3.13 or newer
-- Git (to clone the repository)
-
-### Downloading the Application
-
-The standalone Windows executable is available from the [GitHub Releases page](https://github.com/RootlessMind/BookScreenshot/releases).
-
-No Python installation is required to run the standalone executable.
-
-### Running from Source
-
-Clone the repository:
+Copy and run one command at a time.
 
 ```powershell
 git clone https://github.com/RootlessMind/BookScreenshot.git
@@ -94,117 +65,98 @@ git clone https://github.com/RootlessMind/BookScreenshot.git
 ```powershell
 cd BookScreenshot
 ```
-
-Create a virtual environment:
-
 ```powershell
 py -3.13 -m venv .venv
 ```
-
-Activate it:
-
 ```powershell
 .venv\Scripts\Activate.ps1
 ```
-
-Install the application and its development dependencies:
-
 ```powershell
 py -m pip install -e ".[dev]"
 ```
-
-Run BookScreenshot:
-
 ```powershell
 py -m bookscreenshot
 ```
 
-The editable installation is useful for development because changes to the source code are available without reinstalling the package.
+### Command Prompt (CMD), step by step
 
-## 🔨 Building
-
-BookScreenshot uses PyInstaller to create a standalone Windows executable.
-
-Install the development dependencies:
-
-```powershell
+```bat
+git clone https://github.com/RootlessMind/BookScreenshot.git
+```
+```bat
+cd BookScreenshot
+```
+```bat
+py -3.13 -m venv .venv
+```
+```bat
+.venv\Scripts\activate.bat
+```
+```bat
 py -m pip install -e ".[dev]"
 ```
+```bat
+py -m bookscreenshot
+```
 
-Install PyInstaller:
+### All in one line
+
+PowerShell:
 
 ```powershell
-py -m pip install pyinstaller
+git clone https://github.com/RootlessMind/BookScreenshot.git; if ($?) { cd BookScreenshot; py -3.13 -m venv .venv; .venv\Scripts\python -m pip install -e ".[dev]"; if ($?) { .venv\Scripts\python -m bookscreenshot } }
 ```
 
-Build the executable using the project's specification file:
+CMD:
+
+```bat
+git clone https://github.com/RootlessMind/BookScreenshot.git && cd BookScreenshot && py -3.13 -m venv .venv && .venv\Scripts\python -m pip install -e ".[dev]" && .venv\Scripts\python -m bookscreenshot
+```
+
+## Build
+
+First follow **Run from source**, then run these inside the `BookScreenshot` folder. Close the app
+if it is still open.
+
+### Step by step (PowerShell or CMD)
 
 ```powershell
-py -m PyInstaller --clean --noconfirm BookScreenshot.spec
+.venv\Scripts\python -m pip install pyinstaller
+```
+```powershell
+.venv\Scripts\python tools\make_release.py
 ```
 
-The resulting executable will be available at:
+### All in one line
 
-```text
-dist\BookScreenshot.exe
+PowerShell:
+
+```powershell
+.venv\Scripts\python -m pip install pyinstaller; if ($?) { .venv\Scripts\python tools\make_release.py }
 ```
 
-The specification file defines the executable name, application icon, console mode, entry point, and required hidden imports.
+CMD:
 
-## 📚 Capture Workflow
+```bat
+.venv\Scripts\python -m pip install pyinstaller && .venv\Scripts\python tools\make_release.py
+```
 
-The current capture workflow supports configurable page counts, capture delays, cropping, image formats, image quality, and excluded areas.
+This creates `dist\BookScreenshot-<version>\` and `dist\BookScreenshot-<version>.zip`.
 
-Users can configure an automatic pause after a specified number of screenshots and resume the operation.
+## Roadmap
 
-A remaining issue is that operations stopped using ESC or the corner fail-safe cannot currently be resumed. Future versions will offer the choice to resume or cancel these interrupted operations.
+See [ROADMAP.md](ROADMAP.md) for planned features and optional modules.
 
-Further workflow improvements are planned:
+## Responsible use
 
-- Save unfinished operations and restore them after restarting the application.
-- Improve batch management and PDF organization.
-- Allow users to repeat operations while reusing or modifying previous settings.
+Capture only content you are allowed to copy, and follow the terms of the reader and the rights of
+authors and publishers.
 
-## 🛣️ Roadmap
+## Contributing and security
 
-BookScreenshot is an evolving project. The roadmap below outlines the planned development direction.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-- [x] Initial modular application structure
-- [x] Existing book-capture workflow integration
-- [x] Configuration management and JSON reusable profiles
-- [x] Configurable image settings, including format, quality, cropping, and excluded areas
-- [x] Centralized application paths
-- [x] Application logging
-- [x] Initial configuration manager tests
-- [x] Improved capture setup navigation and focus restoration
-- [x] Standalone Windows executable
-- [x] Configurable capture pause intervals
-- [ ] New capture interface
-- [ ] General screenshot functionality
-- [ ] Simple and Advanced modes
-- [ ] Configurable keyboard shortcuts
-- [ ] Batch management and sequential naming
-- [ ] Resume or cancel operations stopped using ESC or the corner fail-safe
-- [ ] Persistent sessions and resume-later support
-- [ ] Enhanced PDF generation and organization
-- [ ] Repeat operations with reusable or modifiable settings
-- [ ] Optional OCR module
-- [ ] Optional image-processing module
-- [ ] Optional remote-monitoring module
-- [ ] Expanded documentation and user guides
+## License
 
-## 🤝 Contributing
-
-Contributions, suggestions, bug reports, and feature requests are welcome.
-
-If you have an idea that could improve BookScreenshot, feel free to open an issue or submit a pull request.
-
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
-
-## 📄 License
-
-BookScreenshot is distributed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
----
-
-**BookScreenshot — Capture your pages. Organize your work. Stay in control.**
+[MIT](LICENSE). Bundled libraries keep their own licenses; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

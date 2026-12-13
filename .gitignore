@@ -232,7 +232,7 @@ data/
 output/
 captures/
 Captures/
-screenshots/
+/screenshots/
 exports/
 
 # Generated documents
@@ -283,3 +283,9 @@ $RECYCLE.BIN/
 
 # Runtime configuration
 /config/
+
+# Downloaded components, caches and personal files
+/Modules/
+/cache/
+/watermarks/
+/sounds/user_custom/

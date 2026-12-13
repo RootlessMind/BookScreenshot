@@ -2,13 +2,12 @@
 
 ## Supported Versions
 
-BookScreenshot is currently under active development. Security updates will be provided for actively maintained releases.
+Security fixes are provided for the latest release.
 
 | Version | Supported |
 |---|---|
-| Development (`main`) | Yes |
-| Stable releases | Depends on maintenance status |
-| Older releases | No guarantee |
+| 1.0.x (including release candidates) | Yes |
+| Older than 1.0 | No |
 
 ## Reporting a Vulnerability
 
@@ -53,6 +52,6 @@ Security reports related to BookScreenshot are welcome, including issues involvi
 - Path traversal and insecure file operations.
 - Insecure handling of configuration files and session data.
 - Vulnerabilities in dependencies bundled with the application.
-- Remote monitoring and communication security, once implemented.
+- Downloading of optional components.
 
 Thank you for helping keep BookScreenshot and its users safe.
