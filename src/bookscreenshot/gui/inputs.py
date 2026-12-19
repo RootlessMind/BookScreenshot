@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from ..i18n import tr
+
 
 def parse_pause_pages(text: str, total_pages: int) -> tuple[tuple[int, ...], str]:
     """Parse "50, 120, 300" into sorted unique page numbers.
@@ -16,15 +18,20 @@ def parse_pause_pages(text: str, total_pages: int) -> tuple[tuple[int, ...], str
     pages: set[int] = set()
     for token in tokens:
         if not token.isdigit():
-            return (), f"“{token}” is not a valid page number. Use numbers like 50, 120, 300."
+            return (), tr(
+                '“{token}” is not a valid page number. Use numbers like 50, '
+                '120, 300.'
+            , token=token)
         if int(token) == 0:
             continue  # "0" used to mean "never pause"; keep accepting it
         pages.add(int(token))
     too_high = sorted(page for page in pages if page >= total_pages)
     if too_high:
         return (), (
-            f"Pause pages must be lower than the total number of pages ({total_pages}); "
-            f"{too_high[0]} is too high."
+            tr(
+                'Pause pages must be lower than the total number of pages '
+                '({total}); {page} is too high.'
+            , total=total_pages, page=too_high[0])
         )
     return tuple(sorted(pages)), ""
 

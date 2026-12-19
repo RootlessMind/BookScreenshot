@@ -63,7 +63,19 @@ def test_the_release_date_matches_the_changelog():
     import bookscreenshot
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    version = f"{bookscreenshot.__version__}-{bookscreenshot.__phase__.lower()}"
-    version = version.replace("-rc", "-rc.")
+    phase = f"-{bookscreenshot.__phase__.lower()}" if bookscreenshot.__phase__ else ""
+    version = (bookscreenshot.__version__ + phase).replace("-rc", "-rc.")
     day = datetime.strptime(bookscreenshot.RELEASE_DATE, "%B %d, %Y").date().isoformat()
     assert f"## [{version}] - {day}" in changelog
+
+
+def test_names_for_a_candidate_and_for_the_final_release(monkeypatch):
+    import bookscreenshot
+
+    monkeypatch.setattr(bookscreenshot, "__version__", "1.0.0")
+    monkeypatch.setattr(bookscreenshot, "__phase__", "RC1")
+    assert bookscreenshot.display_version() == "BookScreenshot v1.0.0 RC1"
+    assert bookscreenshot.executable_stem() == "BookScreenshot-1.0.0-rc1"
+    monkeypatch.setattr(bookscreenshot, "__phase__", "")  # the final release
+    assert bookscreenshot.display_version() == "BookScreenshot v1.0.0"
+    assert bookscreenshot.executable_stem() == "BookScreenshot-1.0.0"  # no trailing hyphen

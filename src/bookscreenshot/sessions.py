@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .i18n import tr
+
 LOGGER = logging.getLogger("bookscreenshot.sessions")
 
 SCHEMA_VERSION = 1
@@ -185,8 +187,10 @@ class SessionStore:
 def check_resumable(record: SessionRecord) -> tuple[list[str], str]:
     """(existing images, problem). `problem` is empty when the session can be resumed."""
     if not os.path.isdir(record.session_dir):
-        return [], f"The capture folder no longer exists:\n{record.session_dir}"
+        return [], tr(
+            'The capture folder no longer exists:\n{session_dir}'
+        , session_dir=record.session_dir)
     images = scan_session_images(record.session_dir, record.extension)
     if not images:
-        return [], "No captured pages were found in the capture folder."
+        return [], tr("No captured pages were found in the capture folder.")
     return images, ""

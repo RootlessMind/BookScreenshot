@@ -10,6 +10,8 @@ from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Any
 
+from ..i18n import is_rtl, tr
+from .rtl_draw import UiLabel, canvas_text, measure
 from .theme import blend_colors
 
 # ----------------------------------------------------------------------------
@@ -304,6 +306,8 @@ class Card(tk.Frame):
 class PillButton(tk.Canvas):
     """Rounded button. kind: "primary" or "secondary"."""
 
+    _text_dx = 0.0  # how far a subclass moves the label from the center to make room
+
     def __init__(
         self, master: tk.Misc, themer: Themer, scale: float, text: str,
         command: Callable[[], None], kind: str = "secondary", font: tkfont.Font | None = None,
@@ -319,7 +323,7 @@ class PillButton(tk.Canvas):
         self.enabled = True
         self._hover = False
         self._pressed = False
-        width = max(int(min_width * scale), self.font.measure(text) + int(32 * scale))
+        width = max(int(min_width * scale), measure(master, text, self.font) + int(32 * scale))
         super().__init__(
             master, width=width, height=int(height * scale), highlightthickness=0, bd=0,
             bg=themer.p[parent_bg], cursor="hand2", takefocus=True,
@@ -400,7 +404,10 @@ class PillButton(tk.Canvas):
             outline=p["accent"] if focused else fill, width=2 if focused else 1,
         )  # fmt: skip
         offset = 1 if self._pressed else 0
-        self.create_text(width / 2, height / 2 + offset, text=self.text, fill=fg, font=self.font)
+        canvas_text(
+            self, width / 2 + self._text_dx, height / 2 + offset, text=self.text, fill=fg,
+            font=self.font,
+        )  # fmt: skip
 
     def retheme(self) -> None:
         self.configure(bg=self.themer.p[self.parent_bg])
@@ -441,26 +448,175 @@ class FolderButton(PillButton):
         )  # fmt: skip
 
 
+class ChevronButton(PillButton):
+    """A tinted button with a chevron beside its label: down to expand, up to collapse."""
+
+    def __init__(
+        self, master: tk.Misc, themer: Themer, scale: float, text: str,
+        command: Callable[[], None], up: bool, font: tkfont.Font | None = None,
+        parent_bg: str = "surface", height: int = 28,
+    ):  # fmt: skip
+        self._scale = scale
+        self.up = up
+        self._chevron = int(11 * scale)  # width of the chevron
+        self._gap = int(8 * scale)
+        super().__init__(
+            master, themer, scale, text, command, kind="tonal", font=font,
+            parent_bg=parent_bg, height=height,
+        )  # fmt: skip
+        self.configure(width=int(self.cget("width")) + self._chevron + self._gap)
+
+    def _draw(self) -> None:
+        room = (self._chevron + self._gap) / 2
+        self._text_dx = -room if is_rtl() else room  # the chevron leads, whichever the direction
+        super()._draw()
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 4 or height < 4:
+            return
+        _fill, color = self._colors()
+        text_width = measure(self, self.text, self.font)
+        group = self._chevron + self._gap + text_width
+        if is_rtl():
+            cx = width / 2 + group / 2 - self._chevron / 2
+        else:
+            cx = width / 2 - group / 2 + self._chevron / 2
+        cy = height / 2 + (1 if self._pressed else 0)
+        half, rise = self._chevron / 2, self._chevron / 4
+        tip = -rise if self.up else rise
+        self.create_line(
+            cx - half, cy - tip, cx, cy + tip, cx + half, cy - tip, fill=color,
+            width=max(2, round(self._scale * 1.8)), joinstyle="round", capstyle="round",
+        )  # fmt: skip
+
+
+class SoundButton(PillButton):
+    """A square button with a speaker drawn on it: sound waves when on, a cross when muted."""
+
+    def __init__(
+        self, master: tk.Misc, themer: Themer, scale: float, on: bool,
+        command: Callable[[], None], height: int = 32, parent_bg: str = "surface",
+    ):  # fmt: skip
+        self._scale = scale
+        self.on = on
+        super().__init__(
+            master, themer, scale, "", command, height=height, parent_bg=parent_bg,
+            min_width=height,
+        )  # fmt: skip
+
+    def set_on(self, on: bool) -> None:
+        self.on = on
+        self._draw()
+
+    def _draw(self) -> None:
+        super()._draw()
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 4 or height < 4:
+            return
+        _fill, color = self._colors()
+        u = min(width, height) * 0.27  # half the height of the speaker and its waves
+        cx = width / 2
+        cy = height / 2 + (1 if self._pressed else 0)
+        line = max(2, round(self._scale * 1.6))
+        speaker = [
+            cx - u, cy - 0.4 * u, cx - 0.55 * u, cy - 0.4 * u, cx, cy - 0.9 * u,
+            cx, cy + 0.9 * u, cx - 0.55 * u, cy + 0.4 * u, cx - u, cy + 0.4 * u,
+        ]  # fmt: skip
+        self.create_polygon(speaker, fill=color, outline=color)
+        if self.on:
+            for radius in (0.55 * u, 1.05 * u):
+                self.create_arc(
+                    cx - radius, cy - radius, cx + radius, cy + radius, start=-50, extent=100,
+                    style="arc", outline=color, width=line,
+                )  # fmt: skip
+        else:
+            for direction in (1, -1):
+                self.create_line(
+                    cx + 0.35 * u, cy - 0.38 * u * direction, cx + 1.1 * u,
+                    cy + 0.38 * u * direction, fill=color, width=line, capstyle="round",
+                )  # fmt: skip
+
+
+class CopyIcon(tk.Canvas):
+    """Two overlapping sheets; a click copies `text` and shows a check mark for a moment."""
+
+    def __init__(self, master: tk.Misc, themer: Themer, scale: float, text: str):
+        self.themer, self.text = themer, text
+        self.copied = False
+        self._scale = scale
+        self._hover = False
+        self._timer = ""
+        side = int(22 * scale)
+        super().__init__(
+            master, width=side, height=side, highlightthickness=0, bd=0, bg=themer.p["surface"],
+            cursor="hand2",
+        )  # fmt: skip
+        self.bind("<Button-1>", lambda _e: self.copy())
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        themer.track(self)
+        self._draw()
+
+    def copy(self) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(self.text)
+        self.copied = True
+        self._draw()
+        if self._timer:
+            self.after_cancel(self._timer)
+        self._timer = self.after(1500, self._restore)
+
+    def retheme(self) -> None:
+        self.configure(bg=self.themer.p["surface"])
+        self._draw()
+
+    def _restore(self) -> None:
+        self._timer, self.copied = "", False
+        self._draw()
+
+    def _set_hover(self, hover: bool) -> None:
+        self._hover = hover
+        self._draw()
+
+    def _draw(self) -> None:
+        self.delete("all")
+        u = int(22 * self._scale) / 22
+        color = self.themer.p["accent" if self._hover or self.copied else "muted"]
+        line = max(1, round(1.4 * u))
+        if self.copied:
+            self.create_line(
+                5 * u, 11 * u, 9 * u, 15 * u, 17 * u, 7 * u, fill=color, width=line + 1,
+            )  # fmt: skip
+            return
+        self.create_rectangle(8 * u, 4 * u, 17 * u, 15 * u, outline=color, width=line)
+        self.create_rectangle(
+            4 * u, 7 * u, 13 * u, 18 * u, outline=color, width=line, fill=self.themer.p["surface"]
+        )  # fmt: skip
+
+
 class Segmented(tk.Canvas):
     """A compact single-choice control."""
 
     def __init__(
         self, master: tk.Misc, themer: Themer, scale: float, options: list[tuple[str, str]],
         value: str, command: Callable[[str], None], font: tkfont.Font, parent_bg: str = "surface",
-        height: int = 32,
+        height: int = 32, even: bool = True,
     ):  # fmt: skip
         self.themer = themer
-        self.options = options
+        self.options = options[::-1] if is_rtl() else options
         self.value = value
         self.command = command
         self.font = font
         self.parent_bg = parent_bg
         self.radius = int(8 * scale)
         self.inset = max(2, int(3 * scale))
-        segment = max(self.font.measure(label) for _v, label in options) + int(26 * scale)
-        self.segment_width = segment
+        widths = [measure(master, label, self.font) for _v, label in self.options]
+        if even:  # otherwise each segment is only as wide as its own label needs
+            widths = [max(widths)] * len(widths)
+        self.edges = [self.inset]  # where each segment starts, then where the last one ends
+        for width in widths:
+            self.edges.append(self.edges[-1] + width + int((26 if even else 14) * scale))
         super().__init__(
-            master, width=segment * len(options) + 2 * self.inset, height=int(height * scale),
+            master, width=self.edges[-1] + self.inset, height=int(height * scale),
             highlightthickness=0, bd=0, bg=themer.p[parent_bg], cursor="hand2", takefocus=True,
         )  # fmt: skip
         self.bind("<Configure>", lambda _e: self._draw())
@@ -478,7 +634,7 @@ class Segmented(tk.Canvas):
 
     def _step(self, direction: int) -> None:
         values = [v for v, _l in self.options]
-        index = max(0, min(len(values) - 1, values.index(self.value) + direction))
+        index = max(0, min(len(values) - 1, values.index(self.value) + direction))  # as seen
         self._select(values[index])
 
     def _select(self, value: str) -> None:
@@ -489,8 +645,7 @@ class Segmented(tk.Canvas):
 
     def _on_click(self, event: tk.Event) -> None:
         self.focus_set()
-        index = int((event.x - self.inset) // self.segment_width)
-        index = max(0, min(len(self.options) - 1, index))
+        index = sum(event.x >= edge for edge in self.edges[1:-1])
         self._select(self.options[index][0])
 
     def _draw(self) -> None:
@@ -506,8 +661,7 @@ class Segmented(tk.Canvas):
             width=2 if focused else 1,
         )  # fmt: skip
         for index, (value, label) in enumerate(self.options):
-            x0 = self.inset + index * self.segment_width
-            x1 = x0 + self.segment_width
+            x0, x1 = self.edges[index], self.edges[index + 1]
             selected = value == self.value
             if selected:
                 self.create_polygon(
@@ -516,8 +670,8 @@ class Segmented(tk.Canvas):
                     ),
                     smooth=True, fill=p["surface"], outline=p["border"],
                 )  # fmt: skip
-            self.create_text(
-                (x0 + x1) / 2, height / 2, text=label, font=self.font,
+            canvas_text(
+                self, (x0 + x1) / 2, height / 2, text=label, font=self.font,
                 fill=p["text"] if selected else p["muted"],
             )  # fmt: skip
 
@@ -576,7 +730,7 @@ class Switch(tk.Canvas):
             width=2 if focused else 1,
         )  # fmt: skip
         knob = height - 8
-        x = width - 4 - knob if self.value else 4
+        x = width - 4 - knob if self.value != is_rtl() else 4
         self.create_oval(
             x, 4, x + knob, 4 + knob, fill=p["accent_text"] if self.value else p["surface"],
             outline="",
@@ -664,7 +818,8 @@ class CountdownToast(tk.Toplevel):
         self.attributes("-topmost", True)
         p = themer.p
         self.configure(bg=p["border"])
-        inner = tk.Label(
+        text = tr(text)
+        inner = UiLabel(
             self, bg=p["surface"], fg=p["text"], font=fonts.bold,
             padx=int(20 * scale), pady=int(10 * scale),
         )  # fmt: skip

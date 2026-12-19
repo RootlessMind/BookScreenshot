@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from .. import sizing
+from ..i18n import tr
 from .dialogs import Dialog
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -21,13 +22,15 @@ def _dialog(
 ) -> Dialog:  # fmt: skip
     message = (
         sizing.shortfall_text(problems)
-        + f"\n\nThe size is an estimate. You can continue anyway, but the {what} may not "
-        "finish."
+        + tr(
+            '\n\nThe size is an estimate. You can continue anyway, but the '
+            '{what} may not finish.'
+        , what=tr(what))
     )
     return Dialog(
-        app, "Not enough free space", message,
-        [("Cancel", CANCEL, "primary"), ("Continue anyway", GO, "secondary")],
-        default=CANCEL, cancel=CANCEL, heading="This drive may be too full", width=480,
+        app, tr("Not enough free space"), message,
+        [(tr("Cancel"), CANCEL, "primary"), (tr("Continue anyway"), GO, "secondary")],
+        default=CANCEL, cancel=CANCEL, heading=tr("This drive may be too full"), width=480,
         on_result=on_result, parent=parent,
     )  # fmt: skip
 

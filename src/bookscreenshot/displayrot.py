@@ -11,6 +11,8 @@ import ctypes
 import logging
 import sys
 
+from .i18n import tr
+
 LOGGER = logging.getLogger("bookscreenshot.display")
 
 # DEVMODEW.dmDisplayOrientation values
@@ -57,7 +59,7 @@ def next_orientation(current: int) -> int:
 
 
 def describe(orientation: int) -> str:
-    return NAMES.get(orientation, "rotated")
+    return tr(NAMES.get(orientation, "rotated"))
 
 
 def swapped_size(width: int, height: int, old: int, new: int) -> tuple[int, int]:
@@ -72,10 +74,14 @@ def change_text(code: int) -> str | None:
     if code == DISP_CHANGE_SUCCESSFUL:
         return None
     if code == DISP_CHANGE_RESTART:
-        return "Windows needs a restart before the display can be rotated."
+        return tr("Windows needs a restart before the display can be rotated.")
     return (
-        "Windows could not rotate the display. The graphics driver may not allow it from "
-        f"here; the Windows display settings can still do it. (code {code})"
+        tr(
+                'Windows could not rotate the display. The graphics driver '
+                'may not allow it from here; the Windows display settings '
+                'can still do it. (code {code})'
+            , code=code
+        )  # fmt: skip
     )
 
 
@@ -118,12 +124,12 @@ def rotate(target: int, persist: bool = False) -> str | None:
     lasts until the person signs out or it is changed again; with it Windows remembers it.
     Returns None when it worked, otherwise a sentence saying why not."""
     if not available():
-        return "Rotating the display works on Windows only."
+        return tr("Rotating the display works on Windows only.")
     try:
         user32 = _user32()
         mode = _current_mode(user32)
         if mode is None:
-            return "Windows would not tell this program about the display."
+            return tr("Windows would not tell this program about the display.")
         old = int(mode.dmDisplayOrientation)
         mode.dmPelsWidth, mode.dmPelsHeight = swapped_size(
             int(mode.dmPelsWidth), int(mode.dmPelsHeight), old, target
@@ -134,5 +140,5 @@ def rotate(target: int, persist: bool = False) -> str | None:
         code = int(user32.ChangeDisplaySettingsExW(None, ctypes.byref(mode), None, flags, None))
     except Exception as exc:
         LOGGER.exception("Could not rotate the display")
-        return f"Windows could not rotate the display ({exc})."
+        return tr('Windows could not rotate the display ({exc}).', exc=exc)
     return change_text(code)

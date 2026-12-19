@@ -1,6 +1,6 @@
 # BookScreenshot
 
-[![Version](https://img.shields.io/badge/version-1.0.0--rc.1-blue)](https://github.com/RootlessMind/BookScreenshot/releases)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://github.com/RootlessMind/BookScreenshot/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Capture book pages from a reader app and turn them into a PDF.**
@@ -19,6 +19,8 @@ screenshot of each one and combines them into a PDF. It also works as a general 
 - **PDF tools:** make a PDF during capture or from your own images, and add text or image
   watermarks to selected pages.
 - **Formats:** PNG, JPEG and WebP, with an estimate of the size and free space.
+- **Languages:** English, Spanish, Simplified Chinese, Persian and Arabic, with a fully mirrored
+  layout for the last two. Change the language from the menu at the top of the window.
 - **Persian and Arabic:** right-to-left text in names and watermarks.
 - **Comfort:** light and dark themes, system tray, optional sounds, settings export and import.
 
@@ -49,6 +51,11 @@ Press **Esc** to stop. A stopped capture can be continued from the **Sessions** 
 - Arrow-key page turning does not work in Ketabrah and some other readers.
 - MP3, FLAC and OGG sounds, and adding watermarks to an existing PDF, need an optional component.
   The app downloads it only when you ask.
+
+## Known issues
+
+- Arabic letters typed into the name boxes or the watermark text are replaced by their Persian
+  forms (ي becomes ی and ك becomes ک). Text in the interface is not affected.
 
 ## Run from source
 

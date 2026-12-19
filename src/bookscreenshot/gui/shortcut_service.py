@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import hotkeys, winhotkeys
 from ..hotkeys import Combo, Shortcuts
+from ..i18n import tr
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import App
@@ -96,7 +97,7 @@ class ShortcutService:
             return reason
         other = self.model.taken_by(combo, except_action=action_id)
         if other is not None:
-            return f"“{other.label}” already uses this shortcut."
+            return tr('“{label}” already uses this shortcut.', label=other.label)
         if self.model.master_enabled():
             old = self.model.get(action_id)
             reason = self.listener.register(action_id, combo)

@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageTk
 
+from ..i18n import tr
 from ..screenshots import windows
 from ..screenshots.screens import Rect
+from .rtl_draw import canvas_text
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import App
@@ -62,7 +64,7 @@ class Overlay(tk.Toplevel):
                                              font=app.fonts.small, state="hidden")  # fmt: skip
         self.set_selection(None)
         if self.HINT:
-            self._hint(self.HINT)
+            self._hint(tr(self.HINT))
         self.bind("<Escape>", lambda _e: self.cancel())
         self.canvas.bind("<Button-3>", lambda _e: self.cancel())
         self.deiconify()
@@ -79,7 +81,8 @@ class Overlay(tk.Toplevel):
         width = self.frozen.width
         pad = 10
         box = self.canvas.create_rectangle(0, 0, 0, 0, fill="#1f1f1d", outline="")
-        item = self.canvas.create_text(
+        item = canvas_text(
+            self.canvas,
             width // 2, 24, text=text, fill="white", font=self.app.fonts.base
         )
         left, top, right, bottom = self.canvas.bbox(item)
@@ -191,9 +194,9 @@ class WindowPicker(Overlay):
         self.use_client = use_client
         self.hover: windows.WindowInfo | None = None
         self.HINT = (
-            "Click a window to capture its content  ·  Esc to cancel"
+            tr("Click a window to capture its content  ·  Esc to cancel")
             if use_client
-            else "Click a window to capture it  ·  Esc to cancel"
+            else tr("Click a window to capture it  ·  Esc to cancel")
         )
         super().__init__(app, frozen, origin, on_done)
         self.canvas.configure(cursor="hand2")

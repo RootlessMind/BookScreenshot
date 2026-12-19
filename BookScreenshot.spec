@@ -2,7 +2,7 @@
 #
 # Builds a program FOLDER (onedir):
 #     dist/BookScreenshot-<version>-<phase>/BookScreenshot-<version>-<phase>.exe  (+ _internal/)
-# for example dist/BookScreenshot-1.0.0-rc1/. Nothing is unpacked into Temp when it starts.
+# for example dist/BookScreenshot-1.0.0/. Nothing is unpacked into Temp when it starts.
 # The version and phase come from src/bookscreenshot/__init__.py, so they are set in one place.
 # They are also written into the executable's Details tab and hover tooltip.
 # tools/make_release.py builds this and zips the folder for GitHub.
@@ -26,8 +26,8 @@ from PyInstaller.utils.win32.versioninfo import (  # noqa: E402
 _numbers = [int(part) for part in bookscreenshot.__version__.split(".")[:3]]
 _numbers += [0] * (4 - len(_numbers))
 _version_tuple = tuple(_numbers)
-_display = bookscreenshot.display_version()  # "BookScreenshot v1.0.0 RC1"
-_stem = bookscreenshot.executable_stem()  # "BookScreenshot-1.0.0-rc1"
+_display = bookscreenshot.display_version()  # "BookScreenshot v1.0.0"
+_stem = bookscreenshot.executable_stem()  # "BookScreenshot-1.0.0"
 
 _version_info = VSVersionInfo(
     ffi=FixedFileInfo(
@@ -48,7 +48,7 @@ _version_info = VSVersionInfo(
                     [
                         StringStruct("FileDescription", _display),
                         StringStruct("ProductName", bookscreenshot.APP_NAME),
-                        StringStruct("ProductVersion", f"{bookscreenshot.__version__} {bookscreenshot.__phase__}"),
+                        StringStruct("ProductVersion", f"{bookscreenshot.__version__} {bookscreenshot.__phase__}".strip()),
                         StringStruct("FileVersion", ".".join(str(n) for n in _version_tuple)),
                         StringStruct("InternalName", bookscreenshot.APP_NAME),
                         StringStruct("OriginalFilename", _stem + ".exe"),
@@ -87,6 +87,7 @@ a = Analysis(
     binaries=[(_python3_dll, '.')] if _python3_dll else [],
     datas=[
         ('BookScreenshot.ico', '.'),
+        ('src/bookscreenshot/languages', 'bookscreenshot/languages'),  # translations
         ('sounds/default', 'sounds/default'),  # bundled default notification sounds
     ],
     hiddenimports=[

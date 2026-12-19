@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageGrab
 
+from ..i18n import tr
+
 Rect = tuple[int, int, int, int]  # left, top, right, bottom (absolute screen pixels)
 
 
@@ -25,7 +27,7 @@ class Monitor:
 
     @property
     def label(self) -> str:
-        name = "Primary monitor" if self.primary else f"Monitor {self.index + 1}"
+        name = tr("Primary monitor") if self.primary else tr("Monitor {n}", n=self.index + 1)
         return f"{name} · {self.width} × {self.height}"
 
 

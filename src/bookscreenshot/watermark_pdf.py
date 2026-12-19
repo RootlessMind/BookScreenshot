@@ -20,6 +20,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import watermark as wm
+from .i18n import tr
 
 LOGGER = logging.getLogger("bookscreenshot.watermark")
 
@@ -37,7 +38,7 @@ def import_pypdf():
     try:
         import pypdf
     except ImportError as exc:
-        raise PdfWatermarkError("The PDF component (pypdf) is not installed.") from exc
+        raise PdfWatermarkError(tr("The PDF component (pypdf) is not installed.")) from exc
     return pypdf
 
 
@@ -163,17 +164,17 @@ def watermark_existing_pdf(
     pypdf = import_pypdf()
     source, destination = Path(source), Path(destination)
     if not source.is_file():
-        raise PdfWatermarkError("The PDF could not be found.")
+        raise PdfWatermarkError(tr("The PDF could not be found."))
     try:
         same = destination.exists() and os.path.samefile(source, destination)
     except OSError:
         same = False
     if same or source.resolve() == destination.resolve():
         raise PdfWatermarkError(
-            "The new file must have a different name or folder: the original is never replaced."
+            tr("The new file must have a different name or folder: the original is never replaced.")
         )
 
-    progress("Opening the PDF…", 0.05)
+    progress(tr("Opening the PDF…"), 0.05)
     try:
         reader = pypdf.PdfReader(str(source))
         if reader.is_encrypted:
@@ -181,34 +182,37 @@ def watermark_existing_pdf(
                 opened = reader.decrypt("")
             except Exception as exc:  # missing crypto package, unsupported scheme...
                 raise PdfWatermarkError(
-                    "This PDF is password-protected and cannot be opened here."
+                    tr("This PDF is password-protected and cannot be opened here.")
                 ) from exc
             if not opened:
-                raise PdfWatermarkError("This PDF is password-protected and cannot be opened here.")
+                raise PdfWatermarkError(tr(
+                    'This PDF is password-protected and cannot be opened here.'
+                ))
         total = len(reader.pages)
     except PdfWatermarkError:
         raise
     except Exception as exc:
-        raise PdfWatermarkError(f"This file could not be read as a PDF ({exc}).") from exc
+        raise PdfWatermarkError(tr(
+            'This file could not be read as a PDF ({exc}).'
+        , exc=exc)) from exc
     if total < 1:
-        raise PdfWatermarkError("This PDF has no pages.")
+        raise PdfWatermarkError(tr("This PDF has no pages."))
 
     selected = wm.rules_by_page(rules, total)
     result = wm.WatermarkResult(ok=False)
     if not selected:
         raise PdfWatermarkError(
-            "None of the ticked watermarks applies to this PDF "
-            f"(it has {total} page{'s' if total != 1 else ''})."
+            tr("None of the ticked watermarks applies to this PDF (pages: {total}).", total=total)
         )
 
     try:
         writer = pypdf.PdfWriter(clone_from=reader)
     except Exception as exc:
-        raise PdfWatermarkError(f"The PDF could not be prepared ({exc}).") from exc
+        raise PdfWatermarkError(tr('The PDF could not be prepared ({exc}).', exc=exc)) from exc
 
     count = len(selected)
     for done, (number, page_rules) in enumerate(sorted(selected.items())):
-        progress(f"Watermarking page {number}…", 0.15 + 0.7 * done / count)
+        progress(tr('Watermarking page {number}…', number=number), 0.15 + 0.7 * done / count)
         try:
             page = writer.pages[number - 1]
             x0, y0, width, height, rotation = _page_geometry(page)
@@ -218,18 +222,20 @@ def watermark_existing_pdf(
                 matrix = (*matrix[:4], matrix[4] + x0, matrix[5] + y0)
                 layers.append((layer, matrix))
             if not layers:
-                result.warnings.append(f"Page {number}: nothing to draw.")
+                result.warnings.append(tr('Page {number}: nothing to draw.', number=number))
                 continue
             page.merge_page(_overlay_page(writer, page, layers))
             result.applied_pages.append(number)
         except Exception as exc:
             LOGGER.exception("Watermark failed on PDF page %d", number)
-            result.warnings.append(f"Page {number}: watermark skipped ({exc})")
+            result.warnings.append(tr(
+                'Page {number}: watermark skipped ({exc})'
+            , number=number, exc=exc))
 
     if not result.applied_pages:
-        raise PdfWatermarkError("No watermark could be added. " + " ".join(result.warnings))
+        raise PdfWatermarkError(tr("No watermark could be added. ") + " ".join(result.warnings))
 
-    progress("Saving the new PDF…", 0.9)
+    progress(tr("Saving the new PDF…"), 0.9)
     destination.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(suffix=".pdf", dir=str(destination.parent))
     try:

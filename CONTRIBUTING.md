@@ -22,6 +22,31 @@ Feature suggestions are welcome. Please explain:
 - Why it would be useful.
 - How you think it should work.
 
+## Translations
+
+The interface is in English, Spanish, Simplified Chinese, Persian and Arabic. The English text
+in the code is the key. Each translation is a plain JSON file in
+`src/bookscreenshot/languages/`: `es.json`, `zh.json`, `fa.json` and `ar.json`.
+
+**Fixing a translation:** edit the value in that language's file. Keep every `{placeholder}`
+exactly as in the English text. A broken placeholder makes the app fall back to English instead
+of crashing.
+
+**Adding or changing a text in the code:** wrap it in `tr("...")` and add the same text to every
+language file. A test fails if the files do not hold exactly the same texts and placeholders:
+
+```powershell
+py -m pytest tests/test_i18n.py
+```
+
+**Adding a language:** create `<code>.json` with all texts, add the code in `i18n.py` (loading,
+`set_language`, `tr`, and `is_rtl` for a right-to-left language) and to the language menu in
+`gui/app.py`. The packaging already includes every `languages/*.json`.
+
+**Right-to-left text** must be drawn by the app's own widgets (`UiLabel`, `RtlEntry`, `canvas_text`
+and others in `gui/rtl_draw.py`). Plain Tk labels and entries put Persian and Arabic words in the
+wrong order.
+
 ## Development Setup
 
 ```powershell

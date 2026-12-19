@@ -20,6 +20,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from . import rtl, textdraw
+from .i18n import tr
 
 LOGGER = logging.getLogger("bookscreenshot.watermark")
 
@@ -157,15 +158,18 @@ def rules_from_list(items: Any) -> list[WatermarkRule]:
 
 def describe_rule(rule: WatermarkRule) -> str:
     page = {"first": "First page", "middle": "Middle page", "last": "Last page"}.get(
-        rule.page, f"Page {rule.number}"
+        rule.page, tr("Page {number}")
     )
+    page = tr(page, number=rule.number)
     style = rule.style
-    what = (style.text.strip().splitlines() or ["(empty text)"])[0] if style.kind == "text" else (
-        Path(style.image_path).name or "(no image)"
+    what = (
+        style.text.strip().splitlines() or [tr("(empty text)")]
+    )[0] if style.kind == "text" else (  # fmt: skip
+        Path(style.image_path).name or tr("(no image)")
     )  # fmt: skip
     if len(what) > 24:
         what = what[:23] + "…"
-    return f"{page} · {what}" if rule.enabled else f"{page} · {what} (off)"
+    return f"{page} · {what}" if rule.enabled else f"{page} · {what} {tr('(off)')}"
 
 
 # ---------------------------------------------------------------------------
@@ -519,7 +523,9 @@ def build_pdf(
             result.applied_pages.append(number)
         except Exception as exc:
             LOGGER.exception("Watermark failed on page %d", number)
-            result.warnings.append(f"Page {number}: watermark skipped ({exc})")
+            result.warnings.append(tr(
+                'Page {number}: watermark skipped ({exc})'
+            , number=number, exc=exc))
             inputs.append(path)
 
     with open(pdf_path, "wb") as output:
@@ -549,7 +555,7 @@ def export_rule(rule: WatermarkRule, path: str) -> None:
     image = rule.style.image_path
     if rule.style.kind == "image" and image and os.path.isfile(image):
         if os.path.getsize(image) > MAX_EMBEDDED_IMAGE_BYTES:
-            raise ValueError("The watermark image is too large to export (limit 5 MB).")
+            raise ValueError(tr("The watermark image is too large to export (limit 5 MB)."))
         with open(image, "rb") as handle:
             document["image"] = {
                 "name": os.path.basename(image),
@@ -569,18 +575,18 @@ def import_rule(path: str, images_dir: str) -> WatermarkRule:
     with open(path, encoding="utf-8") as handle:
         document = json.load(handle)
     if not isinstance(document, dict) or document.get("kind") != EXPORT_KIND:
-        raise ValueError("This is not a BookScreenshot watermark file.")
+        raise ValueError(tr("This is not a BookScreenshot watermark file."))
     rule = rule_from_dict(document.get("rule") or {})
     embedded = document.get("image")
     if isinstance(embedded, dict) and embedded.get("data"):
         try:
             raw = base64.b64decode(embedded["data"], validate=True)
         except (binascii.Error, ValueError) as exc:
-            raise ValueError("The watermark image inside the file is damaged.") from exc
+            raise ValueError(tr("The watermark image inside the file is damaged.")) from exc
         name = os.path.basename(str(embedded.get("name") or "watermark.png")) or "watermark.png"
         stem, ext = os.path.splitext(name)
         if ext.lower() not in IMAGE_EXTENSIONS:
-            raise ValueError("The embedded watermark image has an unsupported type.")
+            raise ValueError(tr("The embedded watermark image has an unsupported type."))
         os.makedirs(images_dir, exist_ok=True)
         target, counter = os.path.join(images_dir, name), 1
         while os.path.exists(target):

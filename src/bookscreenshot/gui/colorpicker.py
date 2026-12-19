@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageTk
 
+from ..i18n import tr
 from .widgets import PillButton, bring_to_front, set_dark_titlebar
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -61,7 +62,7 @@ class ColorPicker(tk.Toplevel):
         self._square_photo: ImageTk.PhotoImage | None = None
         self._hue_photo: ImageTk.PhotoImage | None = None
         self._updating = False
-        self.title("Color")
+        self.title(tr("Color"))
         self.transient(host)
         self.resizable(False, False)
         self.configure(bg=app.themer.p["bg"])
@@ -122,22 +123,22 @@ class ColorPicker(tk.Toplevel):
         tools = app._frame(body, bg="bg")
         tools.pack(fill="x", pady=(int(12 * s), 0))
         PillButton(
-            tools, app.themer, s, "Pick from screen", self._eyedrop, font=app.fonts.small,
+            tools, app.themer, s, tr("Pick from screen"), self._eyedrop, font=app.fonts.small,
             parent_bg="bg", height=30,
         ).pack(side="left")  # fmt: skip
         PillButton(
-            tools, app.themer, s, "Save this color", self._save_current, font=app.fonts.small,
+            tools, app.themer, s, tr("Save this color"), self._save_current, font=app.fonts.small,
             parent_bg="bg", height=30,
         ).pack(side="left", padx=(8, 0))  # fmt: skip
 
         buttons = app._frame(body, bg="bg")
         buttons.pack(fill="x", pady=(int(16 * s), 0))
         PillButton(
-            buttons, app.themer, s, "Use color", self._ok, kind="primary", font=app.fonts.bold,
+            buttons, app.themer, s, tr("Use color"), self._ok, kind="primary", font=app.fonts.bold,
             parent_bg="bg", min_width=100,
         ).pack(side="right")  # fmt: skip
         PillButton(
-            buttons, app.themer, s, "Cancel", self.destroy, font=app.fonts.base, parent_bg="bg",
+            buttons, app.themer, s, tr("Cancel"), self.destroy, font=app.fonts.base, parent_bg="bg",
         ).pack(side="right", padx=(0, 8))  # fmt: skip
 
         self.bind("<Escape>", lambda _e: self.destroy())
@@ -234,7 +235,7 @@ class ColorPicker(tk.Toplevel):
         row.pack(fill="x", pady=(3, 0))
         if not colors:
             app._label(
-                row, "none yet" if removable else "none yet: colors you use appear here",
+                row, tr("none yet") if removable else tr("none yet: colors you use appear here"),
                 role="muted", bg="bg", font=app.fonts.small,
             ).pack(anchor="w")  # fmt: skip
         for index, color_hex in enumerate(colors):
@@ -251,9 +252,9 @@ class ColorPicker(tk.Toplevel):
     def _rebuild_chips(self) -> None:
         for child in self._chip_area.winfo_children():
             child.destroy()
-        self._chip_row("Recent colors", self.app.colors["recent"], removable=False)
+        self._chip_row(tr("Recent colors"), self.app.colors["recent"], removable=False)
         self._chip_row(
-            "Saved colors (right-click one to remove it)", self.app.colors["saved"], True
+            tr("Saved colors (right-click one to remove it)"), self.app.colors["saved"], True
         )
 
     def _save_current(self) -> None:

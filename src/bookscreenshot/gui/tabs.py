@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable
 
+from .rtl_draw import UiLabel
 from .widgets import Fonts, Themer
 
 
@@ -37,7 +38,7 @@ class TabBar(tk.Frame):
             cell = tk.Frame(row, bd=0, highlightthickness=0, cursor="hand2")
             themer.track(cell, bg="bg")
             cell.pack(side="left", padx=(0, int(6 * scale)))
-            label = tk.Label(
+            label = UiLabel(
                 cell, text=text, font=fonts.base, bd=0,
                 padx=int(14 * scale), pady=int(7 * scale),
             )  # fmt: skip

@@ -20,6 +20,7 @@ from typing import Any
 from .. import legacy_capture as legacy
 from .. import sessions as sess
 from .. import watermark as wm
+from ..i18n import tr
 from ..keepawake import KeepAwake
 from .inputs import in_corner, moving_turn_x
 
@@ -255,8 +256,9 @@ class CaptureJob(threading.Thread):
                     left, top, right, bottom = self._crop_for(page_number)
                     if right > screenshot.width or bottom > screenshot.height:
                         raise ValueError(
-                            f"The crop area {(left, top, right, bottom)} is larger than the "
-                            f"screen {screenshot.size}."
+                            tr(
+                                'The crop area {area} is larger than the screen {screen}.'
+                            , area=(left, top, right, bottom), screen=screenshot.size)
                         )
                     cropped = screenshot.crop((left, top, right, bottom))
                     filename = os.path.join(session_dir, f"page_{page_number:04d}{extension}")
@@ -279,7 +281,7 @@ class CaptureJob(threading.Thread):
                     if isinstance(exc, pyautogui.FailSafeException):
                         raise
                     LOGGER.exception("Capture failed on page %d: %s", page_number, exc)
-                    result.error = f"Page {page_number}: {exc}"
+                    result.error = tr('Page {page_number}: {exc}', page_number=page_number, exc=exc)
                     break
                 finally:
                     if cropped is not None:
@@ -427,7 +429,7 @@ class CaptureJob(threading.Thread):
                         result.delete_failed = True
             else:
                 result.pdf_failed = True  # screenshots are retained
-                self.events.put(("failed", "The PDF could not be created."))
+                self.events.put(("failed", tr("The PDF could not be created.")))
         elif delete_images:
             if legacy.delete_screenshots(image_paths, session_dir):
                 result.images_deleted = True

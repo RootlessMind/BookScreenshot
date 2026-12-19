@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .hotkeys import VK, Combo
+from .i18n import tr
 
 LOGGER = logging.getLogger("bookscreenshot.hotkeys")
 
@@ -39,8 +40,8 @@ def modifier_flags(combo: Combo) -> int:
 
 def error_text(code: int) -> str:
     if code == ERROR_HOTKEY_ALREADY_REGISTERED:
-        return "Another program is already using this shortcut."
-    return f"Windows would not accept this shortcut (error {code})."
+        return tr("Another program is already using this shortcut.")
+    return tr('Windows would not accept this shortcut (error {code}).', code=code)
 
 
 class RealWin32Api:
@@ -109,7 +110,7 @@ class UnsupportedListener:
         pass
 
     def register(self, action_id: str, combo: Combo) -> str | None:
-        return "Global shortcuts work on Windows only."
+        return tr("Global shortcuts work on Windows only.")
 
     def unregister(self, action_id: str) -> None:
         pass
@@ -149,14 +150,14 @@ class HotkeyListener:
     def _ask(self, kind: str, *args: Any) -> Any:
         """Run a command on the listener thread and wait for its answer."""
         if not self._start():
-            return "The shortcut listener could not be started."
+            return tr("The shortcut listener could not be started.")
         answer: queue.Queue = queue.Queue(maxsize=1)
         self._commands.put((kind, args, answer))
         self._api.post(self._thread_id, WM_APP)
         try:
             return answer.get(timeout=COMMAND_TIMEOUT)
         except queue.Empty:
-            return "The shortcut listener did not answer."
+            return tr("The shortcut listener did not answer.")
 
     def register(self, action_id: str, combo: Combo) -> str | None:
         """None when the shortcut is registered, else a sentence saying why not."""
@@ -187,7 +188,7 @@ class HotkeyListener:
             self._api.prepare_queue()
             self._thread_id = self._api.thread_id()
         except Exception:
-            LOGGER.exception("The shortcut listener could not start")
+            LOGGER.exception(tr("The shortcut listener could not start"))
             return
         self._ready.set()
         while True:
@@ -229,13 +230,13 @@ class HotkeyListener:
                     self._release_all()
             except Exception as exc:
                 LOGGER.exception("Shortcut command %s failed", kind)
-                result = f"Windows would not accept this shortcut ({exc})."
+                result = tr('Windows would not accept this shortcut ({exc}).', exc=exc)
             answer.put(result)
 
     def _register(self, action_id: str, combo: Combo) -> str | None:
         vk = VK.get(combo.key)
         if vk is None:
-            return "That key cannot be used for a shortcut."
+            return tr("That key cannot be used for a shortcut.")
         self._release(action_id)
         hotkey_id = self._next_id
         self._next_id += 1

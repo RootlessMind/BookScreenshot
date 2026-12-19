@@ -28,12 +28,13 @@ from ..audio import AudioService, SoundEvent
 from ..audio import installer as audio_installer
 from ..audio.settings import settings_from_dict
 from ..hotkeys import Shortcuts
+from ..i18n import is_rtl, language, mirror, set_language, shown_name, side, tr
 from ..sessions import SessionRecord, SessionStore, check_resumable
 from . import geometry as geo
 from . import space_prompt
 from .crop_editor import CropEditor
 from .dialogs import Dialog
-from .dropdown import ACTION, ITEM, SEPARATOR, Dropdown, DropdownRow
+from .dropdown import ACTION, ITEM, SEPARATOR, Dropdown, DropdownRow, LanguageMenu
 from .engine import TURN_KEYS, CaptureJob, CaptureRequest, CaptureResult, request_from_session
 from .fade import WindowFader
 from .fs import open_folder
@@ -52,6 +53,7 @@ from .inputs import (
 from .notice import NoticeWindow
 from .profiles_dialog import open_profiles as show_profiles_dialog
 from .rotate_dialog import RotateConfirm
+from .rtl_draw import UiLabel
 from .screenshot_flow import ScreenshotController
 from .screenshot_tab import ScreenshotPage
 from .sessions_dialog import ResumeDialog, SessionsPage
@@ -70,12 +72,14 @@ from .tray_service import TrayService
 from .watermark_editor import WatermarkPage
 from .widgets import (
     Card,
+    ChevronButton,
     CountdownToast,
     FolderButton,
     Fonts,
     PillButton,
     ScrollFrame,
     Segmented,
+    SoundButton,
     Switch,
     Themer,
     bring_to_front,
@@ -105,6 +109,7 @@ PNG_SAFE_DELAY_MS = 600  # below this, PNG captures may miss or repeat pages
 ROTATE_SETTLE_MS = 1500  # Windows needs a moment before the new screen size can be read
 ROTATE_REVERT_SECONDS = 15
 STARTUP_PROMPT_DELAY_MS = 700
+PRELOAD_STEP_MS = 50
 OPEN_FOLDER_DELAY_MS = 400  # lets this window come forward first; the folder then opens on top
 
 
@@ -141,13 +146,15 @@ class Prefs:
 
 
 class App:
-    def __init__(self) -> None:
+    def __init__(self, state: dict[str, Any] | None = None) -> None:
+        self.reload_state: dict[str, Any] | None = None  # set when the language changes
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title(display_version())
         self.root.report_callback_exception = self._report_callback_exception
 
         self.prefs = Prefs(legacy.CONFIG)
+        set_language(self.prefs.get("language"))
         self.screenshots = ScreenshotController(self)
         self.shortcuts = ShortcutService(self, Shortcuts(legacy.CONFIG))
         self.preference = normalize_preference(self.prefs.get("theme"))
@@ -167,6 +174,9 @@ class App:
         self.keep_awake = bool(self.prefs.get("keep_awake", True))
         self.finish_bring_back = bool(self.prefs.get("finish_bring_back", True))
         self.turn_mode = "key" if self.prefs.get("turn_mode") == "key" else "click"
+        self.output_open = bool(self.prefs.get("output_open", False))  # collapsed to start with
+        self._output_busy = False
+        self._output_freed = 0  # how tall the Output card's content is; measured once it is built
         saved_key = str(self.prefs.get("turn_key", "left"))
         self.turn_key = saved_key if saved_key in TURN_KEYS else "left"
         self.hidden_profiles: set[str] = self._string_set(self.prefs.get("hidden_profiles"))
@@ -237,15 +247,20 @@ class App:
         self._build_result_view()
         self._refresh_profiles()
         self.show_view("setup")
+        mirror(self.root)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_window_close)
         set_dark_titlebar(self.root, self.is_dark)
         self._style_combos()
-        self.root.deiconify()
+        if state is not None:
+            self._restore_window_state(state)
+        self._show_window()
         self.root.after(THEME_POLL_MS, self._poll_system_theme)
-        self.root.after(STARTUP_PROMPT_DELAY_MS, self._startup_prompts)
+        if self.audio_enabled:  # custom sounds that need the optional component
+            self.root.after(STARTUP_PROMPT_DELAY_MS, self._prompt_unsupported_sounds)
         self.refresh_sessions_badge()
         self._last_screen = self._screen()
+        self.root.after(PRELOAD_STEP_MS, self._preload_next_tab)
 
     # ------------------------------------------------------------- basics
 
@@ -276,22 +291,38 @@ class App:
     def _report_callback_exception(self, exc_type: Any, exc: BaseException, tb: Any) -> None:
         LOGGER.error("Unhandled interface error", exc_info=(exc_type, exc, tb))
 
-    def _set_window_geometry(self) -> None:
+    def _set_window_geometry(self, shorter: int = 0) -> None:
         s = self.scale
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         width = min(int(1080 * s), sw - 40)
         height = min(int(990 * s), sh - int(90 * s))  # tall enough to need no scroll bar
+        height = max(height - shorter, min(int(560 * s), height))
         self.root.minsize(min(int(880 * s), width), min(int(560 * s), height))
         x = max(0, (sw - width) // 2)
         # high enough that the title bar and a tall window both stay above the taskbar
         y = max(0, min((sh - height) // 2 - 20, sh - height - int(80 * s)))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
 
+    def _show_window(self) -> None:
+        """Show the window once everything is drawn: text and fields are drawn only after the
+        window is mapped, and a language change builds the window again, so people would see
+        empty boxes fill in. It is made see-through (when the system allows) while it draws."""
+        try:
+            self.root.attributes("-alpha", 0.0)
+        except tk.TclError:
+            pass
+        self.root.deiconify()
+        self.root.update()
+        try:
+            self.root.attributes("-alpha", 1.0)
+        except tk.TclError:
+            pass
+
     def _label(
         self, parent: tk.Misc, text: str = "", role: str = "text", bg: str = "surface",
         font: Any = None, **kwargs: Any,
     ) -> tk.Label:  # fmt: skip
-        label = tk.Label(parent, text=text, font=font or self.fonts.base, anchor="w", **kwargs)
+        label = UiLabel(parent, text=text, font=font or self.fonts.base, anchor="w", **kwargs)
         self.themer.track(label, bg=bg, fg=role)
         return label
 
@@ -433,15 +464,100 @@ class App:
         titles.pack(side="left")
         self._label(titles, "BookScreenshot", bg="bg", font=self.fonts.title).pack(anchor="w")
         self._label(
-            titles, "Capture book pages and turn them into a PDF", role="muted", bg="bg",
+            titles, tr("Capture book pages and turn them into a PDF"), role="muted", bg="bg",
             font=self.fonts.small,
         ).pack(anchor="w")  # fmt: skip
         self.theme_switch = Segmented(
             header, self.themer, s,
-            [("system", "Auto"), ("light", "Light"), ("dark", "Dark")],
+            [("system", tr("Auto")), ("light", tr("Light")), ("dark", tr("Dark"))],
             self.preference, self._set_preference, self.fonts.small, parent_bg="bg",
         )  # fmt: skip
         self.theme_switch.pack(side="right")
+        self.language_switch = LanguageMenu(
+            header, self.themer, s, self.fonts,
+            [
+                ("en", "English"), ("es", "Español"), ("zh", "简体中文"),
+                ("fa", "فارسی"), ("ar", "العربية"),
+            ],
+            language(), self._set_language,
+        )  # fmt: skip
+        self.language_switch.pack(side="right", padx=(0, int(8 * s)))
+        self.sound_button = SoundButton(
+            header, self.themer, s, self.audio_enabled,
+            lambda: self.set_audio_enabled(not self.audio_enabled), parent_bg="bg",
+        )  # fmt: skip
+        self.sound_button.pack(side="right", padx=(0, int(8 * s)))
+
+    KEPT_FIELDS = (
+        "pages_var", "delay_var", "pause_var", "name_var", "pdf_var", "book_total_var",
+        "book_start_var", "quality",
+    )  # fmt: skip
+
+    def _set_language(self, code: str) -> None:
+        """Switch at once: the window is closed and built again in the new language."""
+        images = self.pages.get("images")
+        busy = (
+            self.job is not None or self.screenshots.busy
+            or (self.editor is not None and bool(self.editor.winfo_exists()))
+            or getattr(images, "busy", False)
+        )  # fmt: skip
+        leaving = self.pages.get(self.current_tab)
+        check = getattr(leaving, "leave_check", None)
+        if busy:  # switching would close the window in the middle of the work
+            NoticeWindow(
+                self, tr("Please wait"),
+                tr("Finish or stop the current task, then change the language."), tr("OK"),
+            )  # fmt: skip
+            return
+        if check is not None and not check(lambda: self._set_language(code)):
+            return
+        self.prefs.set("language", code)
+        self.reload_state = self._window_state()
+        self._closing = True
+        self.root.after_idle(self._destroy_for_reload)
+
+    def _window_state(self) -> dict[str, Any]:
+        """What the person has typed or chosen, to put back into the new window."""
+        quality = [tr(label) for _v, label in QUALITY_CHOICES].index(self.quality_var.get())
+        fields = {name: getattr(self, name).get() for name in self.KEPT_FIELDS[:-1]}
+        fields["quality"] = quality
+        profile = self.current_profile()
+        return {
+            "fields": fields,
+            "profile": profile.get("name") if profile else None,
+            "tab": self.current_tab,
+            "geometry": self.root.geometry(),
+            "zoomed": self.root.state() == "zoomed",
+            "pdf": self.pdf_switch.get(),
+            "keep": self.keep_switch.get(),
+            "format": self.format,
+        }
+
+    def _restore_window_state(self, state: dict[str, Any]) -> None:
+        if state["profile"]:
+            self._refresh_profiles(state["profile"])
+        self.pdf_switch.set(state["pdf"])
+        self._on_pdf_toggled(state["pdf"])
+        self.keep_switch.set(state["keep"])
+        self.format_switch.set_value(state["format"])
+        self._on_format_changed(state["format"])
+        fields = dict(state["fields"])
+        self.quality_var.set(tr(QUALITY_CHOICES[fields.pop("quality")][1]))
+        if is_rtl():
+            self.quality_box.set_selected(state["fields"]["quality"])
+        for name, value in fields.items():
+            getattr(self, name).set(value)
+        self.root.geometry(state["geometry"])
+        if state["zoomed"]:
+            self.root.state("zoomed")
+        self.select_tab(state["tab"])
+
+    def _destroy_for_reload(self) -> None:
+        for timer in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+            # Only unschedule: `after_cancel` also deletes the command, and then a widget that
+            # owns it cannot be destroyed, which left the old window frozen on screen
+            self.root.tk.call("after", "cancel", timer)
+        self._destroy()
 
     # ------------------------------------------------------------- tabs
 
@@ -457,7 +573,8 @@ class App:
     def _build_tabs(self) -> None:
         s = self.scale
         self.tabs = TabBar(
-            self.root, self.themer, s, self.fonts, list(self.TAB_ITEMS), self.select_tab
+            self.root, self.themer, s, self.fonts,
+            [(k, tr(t)) for k, t in self.TAB_ITEMS], self.select_tab,  # fmt: skip
         )
         self.tabs.pack(fill="x", padx=int(28 * s), pady=(0, int(8 * s)))
         self.tab_host = tk.Frame(self.root, bd=0, highlightthickness=0)
@@ -488,11 +605,36 @@ class App:
         else:
             page = SettingsPage(host, self)
         page.pack(fill="both", expand=True)
+        mirror(page)
         self.pages[key] = page
         return host
 
+    def _preload_next_tab(self) -> None:
+        """Prepare one unopened page out of sight, so it is not seen drawing itself later.
+
+        One page per step keeps the window responsive. A page opened before its turn is built
+        by `select_tab`.
+        """
+        if self._closing:
+            return
+        key = next((k for k, _t in self.TAB_ITEMS[1:] if k not in self.tab_frames), None)
+        if key is None:
+            return
+        if self.job is None:  # nothing may slow down a capture
+            host = self._make_page(key)
+            shown = getattr(self.pages[key], "on_show", None)
+            if shown is not None:
+                shown()
+            # lay it out once underneath the page on screen, which creates and draws its widgets
+            host.place(x=0, y=0, relwidth=1, relheight=1)
+            host.lower()
+            self.root.update_idletasks()
+            if not self._closing and self.current_tab != key:
+                host.place_forget()
+        self.root.after(PRELOAD_STEP_MS, self._preload_next_tab)
+
     def select_tab(self, key: str) -> None:
-        """Show another tab (pages are built the first time they are opened)."""
+        """Show another tab."""
         if key == self.current_tab or key not in dict(self.TAB_ITEMS):
             return
         if self.job is not None and key != "capture":
@@ -504,6 +646,7 @@ class App:
         if key != "capture" and key not in self.tab_frames:
             self._make_page(key)
         self.tab_frames[self.current_tab].pack_forget()
+        self.tab_frames[key].place_forget()
         self.tab_frames[key].pack(fill="both", expand=True)
         self.current_tab = key
         self.tabs.set_active(key)
@@ -520,7 +663,7 @@ class App:
             count = len(self.sessions.list())
         except Exception:
             count = 0
-        self.tabs.set_label("sessions", f"Sessions ({count})" if count else "Sessions")
+        self.tabs.set_label("sessions", f"{tr('Sessions')} ({count})" if count else tr("Sessions"))
 
     # ------------------------------------------------------------- setup view
 
@@ -537,7 +680,7 @@ class App:
         )  # fmt: skip
         self.footer_label.pack(side="left", fill="x", expand=True, padx=(0, int(12 * s)))
         self.start_button = self._button(
-            footer, "Start capture", self._on_start, kind="primary", parent_bg="bg", height=42,
+            footer, tr("Start capture"), self._on_start, kind="primary", parent_bg="bg", height=42,
             min_width=170, bold=True,
         )  # fmt: skip
         self.start_button.pack(side="right")
@@ -574,14 +717,14 @@ class App:
         body = self._card(parent, pady=(0, gap))
         head = self._frame(body)
         head.pack(fill="x")
-        self._label(head, "Reader profile", font=self.fonts.heading).pack(side="left")
+        self._label(head, tr("Reader profile"), font=self.fonts.heading).pack(side="left")
         self.redetect_button = self._button(
-            head, "Re-detect", self.redetect_display, height=26, min_width=74
+            head, tr("Re-detect"), self.redetect_display, height=26, min_width=74
         )
         self.redetect_button.pack(side="right")
         if displayrot.available():
             self.rotate_button = self._button(
-                head, "Rotate", self.rotate_display, height=26, min_width=60
+                head, tr("Rotate"), self.rotate_display, height=26, min_width=60
             )
             self.rotate_button.pack(side="right", padx=(0, int(6 * s)))
         self.display_label = self._label(head, "", role="muted", font=self.fonts.small)
@@ -600,11 +743,11 @@ class App:
         self.profile_actions = self._frame(body)
         self.profile_actions.pack(fill="x")
         self.adjust_button = self._button(
-            self.profile_actions, "Adjust area & points…", self._on_adjust
+            self.profile_actions, tr(tr("Adjust area & points…")), self._on_adjust
         )
         self.adjust_button.pack(side="left")
         self.manage_profiles_button = self._button(
-            self.profile_actions, "Manage profiles…", self.open_profiles
+            self.profile_actions, tr("Manage profiles…"), self.open_profiles
         )
         self.manage_profiles_button.pack(side="left", padx=(int(8 * s), 0))
         self.profile_summary = self._label(
@@ -630,7 +773,7 @@ class App:
     def _build_capture_card(self, parent: tk.Misc, gap: int) -> None:
         s = self.scale
         body = self._card(parent, pady=(0, gap))
-        self._label(body, "Capture", font=self.fonts.heading).pack(anchor="w")
+        self._label(body, tr("Capture"), font=self.fonts.heading).pack(anchor="w")
         row = self._frame(body)
         row.pack(fill="x", pady=(int(8 * s), 0))
         for column in range(3):
@@ -640,14 +783,16 @@ class App:
         self.delay_var = tk.StringVar(value=str(legacy.DEFAULT_DELAY_MS))
         default_pause = int(legacy.APP_SETTINGS.get("default_pause_after", 0) or 0)
         self.pause_var = tk.StringVar(value=str(default_pause) if default_pause > 0 else "")
-        self._field(row, 0, "Pages to capture", lambda p: self._spin(p, self.pages_var, 1, 100000))
         self._field(
-            row, 1, "Page-turn delay (ms)",
+            row, 0, tr("Pages to capture"), lambda p: self._spin(p, self.pages_var, 1, 100000)
+        )  # fmt: skip
+        self._field(
+            row, 1, tr("Page-turn delay (ms)"),
             lambda p: self._spin(p, self.delay_var, 0, 60000, increment=50),
         )  # fmt: skip
         self._field(
-            row, 2, "Pause after pages", lambda p: self._entry(p, self.pause_var),
-            hint="e.g. 50, 120, 300",
+            row, 2, tr("Pause after pages"), lambda p: self._entry(p, self.pause_var),
+            hint=tr("e.g. 50, 120, 300"),
         )  # fmt: skip
         for var in (self.pages_var, self.delay_var, self.pause_var):
             var.trace_add("write", lambda *_a: self._clear_footer_error())
@@ -658,15 +803,16 @@ class App:
         for column in range(3):
             self.dynamic_row.columnconfigure(column, weight=1, uniform="cap")
         self._field(
-            self.dynamic_row, 0, "Book’s total pages (optional)",
+            self.dynamic_row, 0, tr("Book’s total pages (optional)"),
             lambda p: self._spin(p, self.book_total_var, 1, 100000),
         )  # fmt: skip
         self._field(
-            self.dynamic_row, 1, "Reader’s page at the start",
+            self.dynamic_row, 1, tr("Reader’s page at the start"),
             lambda p: self._spin(p, self.book_start_var, 1, 100000),
         )  # fmt: skip
         self._dynamic_hint = self._label(
-            self.dynamic_row, "Empty total = the whole book.", role="muted", font=self.fonts.small,
+            self.dynamic_row,
+            tr("Empty total = the whole book."),role="muted", font=self.fonts.small,
             justify="left", wraplength=int(165 * s),
         )  # fmt: skip
         self._dynamic_hint.grid(row=0, column=2, sticky="nw", padx=(int(10 * s), 0))
@@ -679,9 +825,9 @@ class App:
         self.turn_box.pack(fill="x", pady=(int(6 * s), 0))
         mode_row = self._frame(self.turn_box)
         mode_row.pack(fill="x")
-        self._label(mode_row, "Turn pages with").pack(side="left")
+        self._label(mode_row, tr("Turn pages with")).pack(side="left")
         self.turn_mode_switch = Segmented(
-            mode_row, self.themer, s, [("click", "Mouse click"), ("key", "Arrow key")],
+            mode_row, self.themer, s, [("click", tr("Mouse click")), ("key", tr("Arrow key"))],
             self.turn_mode, self._on_turn_mode, self.fonts.small,
         )  # fmt: skip
         self.turn_mode_switch.pack(side="right")
@@ -689,19 +835,21 @@ class App:
         self.turn_key_box = self._frame(self.turn_box)  # shown only for the arrow key
         key_row = self._frame(self.turn_key_box)
         key_row.pack(fill="x", pady=(int(4 * s), 0))
-        self._label(key_row, "Next page key").pack(side="left")
+        self._label(key_row, tr("Next page key")).pack(side="left")
         Segmented(
             key_row, self.themer, s,
-            [("left", "Left"), ("right", "Right"), ("up", "Up"), ("down", "Down")],
+            [("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓")],
             self.turn_key, self.set_turn_key, self.fonts.small,
         ).pack(side="right")  # fmt: skip
         self._label(
-            self.turn_key_box, "Left suits books read right to left; choose Right to reverse it.",
+            self.turn_key_box,
+            tr("Choose ← for books read right to left, or → to reverse it."),
             role="muted", font=self.fonts.small, justify="left", wraplength=int(510 * s),
         ).pack(anchor="w", pady=(int(2 * s), 0))  # fmt: skip
         self._label(
             self.turn_key_box,
-            "Arrow keys do not work in Ketabrah (or in some other readers). Use Mouse click there.",
+            tr("Arrow keys do not work in Ketabrah (or in some other readers). "
+               "Use Mouse click there."),
             role="danger", font=self.fonts.small, justify="left", wraplength=int(510 * s),
         ).pack(anchor="w")  # fmt: skip
         self._show_turn_key_row()
@@ -720,9 +868,19 @@ class App:
         """Two aligned halves on shared rows: the screenshots (left) and the PDF (right)."""
         s = self.scale
         body = self._card(parent)
-        self._label(body, "Output", font=self.fonts.heading).pack(anchor="w")
-        grid = self._frame(body)
-        grid.pack(fill="x", pady=(int(8 * s), 0))
+        head = self._frame(body)
+        # as tall as the button, which is centered on the row (mirroring leaves it alone)
+        head.configure(height=max(self.fonts.heading.metrics("linespace"), int(30 * s)))
+        head.pack_propagate(False)
+        head.pack(fill="x")
+        self._label(head, tr("Output"), font=self.fonts.heading).pack(side="left")
+        for name, label, is_open in (("expand", "Expand", True), ("collapse", "Collapse", False)):
+            button = ChevronButton(
+                head, self.themer, s, tr(label), lambda value=is_open: self.set_output_open(value),
+                up=not is_open, font=self.fonts.base,
+            )  # fmt: skip
+            setattr(self, f"output_{name}", button)
+        grid = self.output_grid = self._frame(body)
         grid.columnconfigure(0, weight=11, uniform="out")
         grid.columnconfigure(1, weight=9, uniform="out")
         gap = int(14 * s)
@@ -735,13 +893,13 @@ class App:
             )
 
         # row 0: what each half is
-        self._label(grid, "Screenshots", font=self.fonts.bold).grid(
+        self._label(grid, tr("Screenshots"), font=self.fonts.bold).grid(
             row=0, column=0, sticky="w", padx=left_pad
         )
         self.pdf_head = self._frame(grid)
         place(self.pdf_head, 0, 1)
         self.pdf_switch = self._switch_row(
-            self.pdf_head, "Create a PDF", bool(legacy.APP_SETTINGS.get("create_pdf", True)),
+            self.pdf_head, tr("Create a PDF"), bool(legacy.APP_SETTINGS.get("create_pdf", True)),
             self._on_pdf_toggled, bold=True,
         )  # fmt: skip
 
@@ -749,10 +907,10 @@ class App:
         self.name_var = tk.StringVar(value=self._default_session_name())
         self.pdf_var = tk.StringVar()
         small = self.fonts.small
-        name_label = self._label(grid, "Capture name", role="muted", font=small)
+        name_label = self._label(grid, tr("Capture name"), role="muted", font=small)
         place(name_label, 1, 0, top=10)
         pdf_label = self._label(
-            grid, "PDF file name (empty = capture name)", role="muted", font=small
+            grid, tr("PDF file name (empty = capture name)"), role="muted", font=small
         )
         place(pdf_label, 1, 1, top=10)
         name_row = self._name_row(grid, self.name_var, lambda: self.pick_folder("captures"))
@@ -783,7 +941,9 @@ class App:
         self._options = self._frame(left_low)
         self._options.pack(fill="x")
         self._format_cell = self._frame(self._options)
-        self._label(self._format_cell, "Image format", role="muted", font=small).pack(anchor="w")
+        self._label(
+            self._format_cell, tr("Image format"), role="muted", font=small
+        ).pack(anchor="w")  # fmt: skip
         configured = str(legacy.APP_SETTINGS.get("default_image_format", "JPEG")).upper()
         self.format = configured if configured in ("PNG", "JPEG", "WEBP") else "JPEG"
         self.format_switch = Segmented(
@@ -793,13 +953,23 @@ class App:
         )  # fmt: skip
         self.format_switch.pack(anchor="w", pady=(int(3 * s), 0))
         self.quality_col = self._frame(self._options)
-        self._label(self.quality_col, "Quality", role="muted", font=small).pack(anchor="w")
+        self._label(self.quality_col, tr("Quality"), role="muted", font=small).pack(anchor="w")
         nearest = min(QUALITY_CHOICES, key=lambda item: abs(item[0] - legacy.JPEG_QUALITY_DEFAULT))
-        self.quality_var = tk.StringVar(value=nearest[1])
-        quality_box = self._combo(
-            self.quality_col, self.quality_var, [label for _v, label in QUALITY_CHOICES]
-        )
-        quality_box.configure(width=15)
+        self.quality_var = tk.StringVar(value=tr(nearest[1]))
+        labels = [label for _v, label in QUALITY_CHOICES]
+        if is_rtl():  # the system's combo box cannot show right-to-left text properly
+            quality_box: tk.Widget = Dropdown(
+                self.quality_col, self.themer, s, self.fonts,
+                lambda i: self.quality_var.set(tr(labels[i])), select_on_pick=True,
+            )  # fmt: skip
+            quality_box.set_rows(
+                [DropdownRow(ITEM, tr(label)) for label in labels], labels.index(nearest[1])
+            )  # fmt: skip
+            quality_box.configure(width=int(170 * s))
+            self.quality_box = quality_box
+        else:
+            quality_box = self._combo(self.quality_col, self.quality_var, labels)
+            quality_box.configure(width=max(15, *(len(tr(label)) for label in labels)))
         quality_box.pack(fill="x", pady=(int(3 * s), 0))
         self.quality_var.trace_add("write", lambda *_a: self._update_estimate())
         self._layout_state: tuple[bool, bool] | None = None
@@ -807,10 +977,12 @@ class App:
         self._on_format_changed(self.format)
         mode_row = self._frame(left_low)
         mode_row.pack(fill="x", pady=(int(10 * s), 0))
-        self._label(mode_row, "Add the profile name", role="muted", font=small).pack(side="left")
+        self._label(
+            mode_row, tr("Add the profile name"), role="muted", font=small
+        ).pack(side="left")  # fmt: skip
         Segmented(
             mode_row, self.themer, s,
-            [("off", "No"), ("before", "Before"), ("after", "After")],
+            [("off", tr("No")), ("before", tr("Before")), ("after", tr("After"))],
             self.name_mode, self._on_name_mode, small,
         ).pack(side="right")  # fmt: skip
 
@@ -820,13 +992,13 @@ class App:
         self.wm_block = self._frame(self.pdf_low)
         self.wm_block.pack(fill="x")
         self.wm_switch = self._switch_row(
-            self.wm_block, "Watermark selected pages", self.watermark_enabled,
+            self.wm_block, tr("Watermark selected pages"), self.watermark_enabled,
             self._on_wm_toggled,
         )  # fmt: skip
         wm_row = self._frame(self.wm_block)
         wm_row.pack(fill="x", pady=(int(6 * s), 0))
         self.wm_edit_button = self._button(
-            wm_row, "Edit watermarks…", self.open_watermark_editor, height=28
+            wm_row, tr("Edit watermarks…"), self.open_watermark_editor, height=28
         )
         self.wm_edit_button.pack(side="right")
         self.wm_summary = self._label(
@@ -838,14 +1010,14 @@ class App:
         keep_col = self._frame(self.pdf_low)
         keep_col.pack(fill="x", pady=(int(10 * s), 0))
         self.keep_switch = self._switch_row(
-            keep_col, "Keep the screenshots",
+            keep_col, tr("Keep the screenshots"),
             bool(legacy.APP_SETTINGS.get("keep_screenshots", True)),
             lambda _value: self._update_estimate(),
         )  # fmt: skip
         self.open_col = open_col = self._frame(right_low)
         open_col.pack(fill="x", pady=(int(10 * s), 0))
         self._switch_row(
-            open_col, "Open the folder when finished",
+            open_col, tr("Open the folder when finished"),
             bool(self.prefs.get("open_output_folder", False)),
             lambda value: self.prefs.set("open_output_folder", bool(value)),
         )  # fmt: skip
@@ -867,6 +1039,71 @@ class App:
         self._output_ready = True
         self._update_saved_label()
         self._on_pdf_toggled(self.pdf_switch.get())
+        shown = self.output_open
+        self.output_open = True  # measure with the content in place: hidden, it is not laid out
+        self._show_output()
+        freed = self._output_freed = self._output_height()
+        self.output_open = shown
+        self._show_output()
+        if not shown:  # the window starts as much shorter as the card's content is tall
+            self._set_window_geometry(shorter=freed)
+
+    def _output_height(self) -> int:
+        """How tall the Output card's content is while shown: what hiding it frees."""
+        self.root.update_idletasks()
+        return int(self.output_grid.winfo_reqheight() + 8 * self.scale)
+
+    def _show_output(self) -> None:
+        """Show the card's content or only its title, with the button for the other state."""
+        shown, hidden = (
+            (self.output_collapse, self.output_expand) if self.output_open
+            else (self.output_expand, self.output_collapse)
+        )  # fmt: skip
+        hidden.place_forget()
+        shown.place(relx=0.5, rely=0.5, anchor="center")
+        if self.output_open:
+            self.output_grid.pack(fill="x", pady=(int(8 * self.scale), 0))
+        else:
+            self.output_grid.pack_forget()
+
+    def set_output_open(self, value: bool) -> None:
+        """Expand or collapse the Output card; the window grows or shrinks by what it frees.
+
+        The window is made taller before the content appears (and shorter after it goes):
+        showing it first makes a scroll bar flash in and the cards reflow around it."""
+        if value == self.output_open or self._output_busy:  # a second click while it moves
+            return
+        self._output_busy = True
+        try:
+            resize = self.root.state() == "normal"
+            if value:
+                if resize:
+                    self._resize_window(self._output_freed)  # room first, from the last measure
+                self.output_open = True
+                self._show_output()
+                freed = self._output_height()  # now in place: correct the guess, if it was off
+                if resize and freed != self._output_freed:
+                    self._resize_window(freed - self._output_freed)
+            else:
+                freed = self._output_height()
+                self.output_open = False
+                self._show_output()
+                if resize:
+                    self._resize_window(-freed)
+            self._output_freed = freed
+            self.prefs.set("output_open", value)
+        finally:
+            self._output_busy = False
+
+    def _resize_window(self, change: int) -> None:
+        """Make the window `change` pixels taller (or shorter), staying on the screen."""
+        s, root = self.scale, self.root
+        top = root.winfo_y()
+        new = root.winfo_height() + change
+        new = max(int(560 * s), min(new, root.winfo_screenheight() - int(90 * s)))
+        top = max(0, min(top, root.winfo_screenheight() - new - int(80 * s)))
+        root.geometry(f"{root.winfo_width()}x{new}+{root.winfo_x()}+{top}")
+        root.update()  # the new size must reach the scroll area before the content does
 
     def _name_row(self, parent: tk.Misc, variable: tk.StringVar, browse: Any) -> tk.Frame:
         """A name box with a folder button beside it; the button is as tall as the box."""
@@ -880,9 +1117,9 @@ class App:
         return row
 
     def _where_row(self, parent: tk.Misc, reset: Any) -> tuple[RtlLabel, tk.Label, tk.Frame]:
-        """A line saying where files will go, with a "Use default" link for a chosen folder."""
+        """A line saying where files will go, with a tr("Use default") link for a chosen folder."""
         row = self._frame(parent)
-        link = self._label(row, "Use default", role="accent", font=self.fonts.small)
+        link = self._label(row, tr("Use default"), role="accent", font=self.fonts.small)
         link.configure(cursor="hand2")
         link.bind("<Button-1>", lambda _e: reset())
         label = RtlLabel(row, self)  # shows Persian names in the right order
@@ -904,10 +1141,18 @@ class App:
         self._layout_state = state
         for cell in (self._format_cell, self.quality_col):
             cell.grid_forget()
-        self._format_cell.grid(row=0, column=0, sticky="nw")
+        self._options.columnconfigure(0, weight=0)
+        self._format_cell.grid(row=0, column=0, sticky="n" + side("w"))
+        if is_rtl():
+            self._options.columnconfigure(0, weight=1)
         if jpeg and wide:
             self.quality_col.grid(row=0, column=1, sticky="new", padx=(gap, 0))
             self._options.columnconfigure(1, weight=1)
+            if is_rtl():  # quality on the left, the format on the right
+                self.quality_col.grid(column=0, padx=(0, gap))
+                self._format_cell.grid(column=1, sticky="ne")
+                self._options.columnconfigure(0, weight=1)
+                self._options.columnconfigure(1, weight=0)
         elif jpeg:
             self.quality_col.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(int(8 * s), 0))
 
@@ -929,7 +1174,7 @@ class App:
         body = self._card(parent)
         head = self._frame(body)
         head.pack(fill="x")
-        self._label(head, "Capture area", font=self.fonts.heading).pack(side="left")
+        self._label(head, tr("Capture area"), font=self.fonts.heading).pack(side="left")
         self.preview = tk.Canvas(
             body, highlightthickness=0, bd=0, height=int(172 * s), cursor="hand2"
         )  # fmt: skip
@@ -939,9 +1184,9 @@ class App:
         self.preview.bind("<Button-1>", lambda _e: self._on_adjust())
         self.legend: dict[str, tk.Label] = {}
         for key, color_key, title in (
-            ("crop", "accent", "Crop"),
-            ("turn", "mark_turn", "Next-page button"),
-            ("activate", "mark_activate", "Activation point"),
+            ("crop", "accent", tr("Crop")),
+            ("turn", "mark_turn", tr("Next-page button")),
+            ("activate", "mark_activate", tr("Activation point")),
         ):
             row = self._frame(body)
             row.pack(fill="x", pady=0)
@@ -1022,9 +1267,9 @@ class App:
                 on_done()
 
         detail = (
-            "This custom profile will be deleted permanently."
+            tr("This custom profile will be deleted permanently.")
             if kind == "custom"
-            else "You can bring default profiles back with “Restore deleted defaults”."
+            else tr("You can bring default profiles back with “Restore deleted defaults”.")
         )
         Dialog(
             self, "Delete profile", f"“{name}”\n\n{detail}",
@@ -1034,7 +1279,8 @@ class App:
 
     def _entry_label(self, kind: str, profile: dict[str, Any]) -> str:
         name = str(profile.get("name", "Unnamed"))
-        return f"{name}   ·   custom" if kind == "custom" else name
+        text = shown_name(name)
+        return f"{text}   ·   {tr('custom')}" if kind == "custom" else text
 
     def _refresh_profiles(self, select_name: str | None = None, update_delay: bool = True) -> None:
         self.entries = self._load_entries()
@@ -1048,14 +1294,16 @@ class App:
         for row_kind, entry_index in rows:
             if row_kind == "entry" and entry_index is not None:
                 color = profile_color(self.entries[entry_index][1])
-                drop_rows.append(DropdownRow(ITEM, labels[entry_index], color))
+                drop_rows.append(DropdownRow(ITEM, shown_name(labels[entry_index]), color))
             elif row_kind == "separator":
                 drop_rows.append(DropdownRow(SEPARATOR))
             else:
-                drop_rows.append(DropdownRow(ACTION, NEW_PROFILE_LABEL))
+                drop_rows.append(DropdownRow(ACTION, tr(NEW_PROFILE_LABEL)))
         self.profile_combo.set_rows(drop_rows, None)
         width, height = self._screen()
-        self.display_label.configure(text=f"Display {width} × {height}")
+        self.display_label.configure(
+            text=tr("Display {width} × {height}", width=width, height=height)
+        )  # fmt: skip
 
         index: int | None = None
         if select_name is not None:
@@ -1101,23 +1349,26 @@ class App:
             width, height = self._screen()
             if (width, height) not in legacy.PRESETS:
                 self._set_profile_warning(
-                    f"There are no built-in profiles for {width} × {height}. "
-                    "Create a custom one to get started.", "muted",
+                    tr(
+                        "There are no built-in profiles for {width} × {height}. "
+                        "Create a custom one to get started.", width=width, height=height,
+                    ), "muted",
                 )  # fmt: skip
             else:
-                self._set_profile_warning("Choose a profile to continue.", "muted")
+                self._set_profile_warning(tr("Choose a profile to continue."), "muted")
             for label in self.legend.values():
                 label.configure(text="–")
         else:
             left, top, right, bottom = profile["crop"]
             self.profile_summary.configure(
-                text=f"{right - left} × {bottom - top} px area"
+                text=tr("{width} × {height} px area", width=right - left, height=bottom - top)
             )
             if self._profile_fits(profile):
                 self._set_profile_warning("", "muted")
             else:
                 self._set_profile_warning(
-                    "This profile doesn’t fit your current screen. Adjust it to continue.", "danger"
+                    tr("This profile doesn’t fit your current screen. Adjust it to continue."),
+                    "danger",
                 )  # fmt: skip
             self.legend["crop"].configure(text=f"{left}, {top} → {right}, {bottom}")
             self.legend["turn"].configure(text=f"{profile['turn'][0]}, {profile['turn'][1]}")
@@ -1173,9 +1424,9 @@ class App:
             return
         p, s = self.themer.p, self.scale
         screen_w, screen_h = self._screen()
-        tr = geo.ViewTransform(screen_w, screen_h, width, height, margin=int(2 * s))
-        ox, oy = int(round(tr.offset_x)), int(round(tr.offset_y))
-        size = (tr.width, tr.height)
+        view = geo.ViewTransform(screen_w, screen_h, width, height, margin=int(2 * s))
+        ox, oy = int(round(view.offset_x)), int(round(view.offset_y))
+        size = (view.width, view.height)
         profile = self.current_profile()
         crop = tuple(profile["crop"]) if profile else None
 
@@ -1185,8 +1436,8 @@ class App:
             base = Image.new("RGB", size, p["soft"])
         image = Image.blend(base, Image.new("RGB", size, (0, 0, 0)), 0.38) if crop else base
         if crop and geo.is_valid_crop(crop, screen_w, screen_h):  # type: ignore[arg-type]
-            x0, y0 = tr.to_view(crop[0], crop[1])
-            x1, y1 = tr.to_view(crop[2], crop[3])
+            x0, y0 = view.to_view(crop[0], crop[1])
+            x1, y1 = view.to_view(crop[2], crop[3])
             box = (
                 max(0, int(round(x0 - ox))), max(0, int(round(y0 - oy))),
                 min(size[0], int(round(x1 - ox))), min(size[1], int(round(y1 - oy))),
@@ -1197,8 +1448,8 @@ class App:
         canvas.create_image(ox, oy, anchor="nw", image=self._preview_photo)
         canvas.create_rectangle(ox, oy, ox + size[0] - 1, oy + size[1] - 1, outline=p["border"])
         if crop and geo.is_valid_crop(crop, screen_w, screen_h):  # type: ignore[arg-type]
-            x0, y0 = tr.to_view(crop[0], crop[1])
-            x1, y1 = tr.to_view(crop[2], crop[3])
+            x0, y0 = view.to_view(crop[0], crop[1])
+            x1, y1 = view.to_view(crop[2], crop[3])
             canvas.create_rectangle(x0, y0, x1, y1, outline=p["accent"], width=max(2, int(2 * s)))
         if profile:
             r = max(4, int(4 * s))
@@ -1207,7 +1458,7 @@ class App:
                 (profile["activate"], p["mark_activate"]),
             ):
                 if geo.is_valid_point(tuple(point), screen_w, screen_h):  # type: ignore[arg-type]
-                    vx, vy = tr.to_view(point[0], point[1])
+                    vx, vy = view.to_view(point[0], point[1])
                     canvas.create_oval(
                         vx - r, vy - r, vx + r, vy + r, fill=color, outline="#ffffff", width=1
                     )  # fmt: skip
@@ -1300,7 +1551,7 @@ class App:
         def launch(_image: Image.Image | None = None) -> None:
             if self.snapshot is not None and self.snapshot.size != (width, height):
                 self.snapshot = None
-            title = "New profile" if kind == "new" else "Adjust area & points"
+            title = tr("New profile") if kind == "new" else tr("Adjust area & points")
             self.editor = CropEditor(
                 self, profile, (width, height), self.snapshot, title,
                 on_save=lambda result: self._save_profile(kind, profile, result, anchor),
@@ -1342,7 +1593,7 @@ class App:
             if kind == "custom":
                 original = source.get("name")
                 if name != original and name in names:
-                    return "A custom profile with this name already exists."
+                    return tr("A custom profile with this name already exists.")
                 updated = {**source, **result, "custom": True}
                 if "color" not in result:
                     updated.pop("color", None)  # "Default" was pressed
@@ -1361,12 +1612,12 @@ class App:
                     customs.append(updated)
             else:  # new
                 if name in names:
-                    return "A custom profile with this name already exists."
+                    return tr("A custom profile with this name already exists.")
                 customs.append({**result, "custom": True})
             legacy.save_custom_presets(customs)
         except Exception as exc:
-            LOGGER.exception("Could not save the profile")
-            return f"Could not save the profile: {exc}"
+            LOGGER.exception(tr("Could not save the profile"))
+            return tr('Could not save the profile: {exc}', exc=exc)
 
         self._refresh_profiles(select_name=name, update_delay=True)
         return None
@@ -1412,13 +1663,15 @@ class App:
             return  # the Output card is still being built
         name = self._full_name(self.name_var.get().strip() or "Capture")
         root = self.captures_dir or self.default_captures_dir()
-        self.saved_label.configure(text=f"Screenshots in  {os.path.join(root, name)}")
+        shots = os.path.join(root, name)
+        self.saved_label.configure(text=tr("Screenshots in  {path}", path=shots))
         self.pdf_saved_label.configure(
-            text=f"PDF in  {self.pdf_dir}" if self.pdf_dir else "PDF next to the screenshots"
+            text=tr("PDF in  {path}", path=self.pdf_dir)
+            if self.pdf_dir else tr("PDF next to the screenshots")
         )
         for link, chosen in ((self.shots_reset, self.captures_dir), (self.pdf_reset, self.pdf_dir)):
             if chosen:
-                link.pack(side="right", padx=(8, 0))
+                link.pack(side=side("right"), padx=(0, 8) if is_rtl() else (8, 0))
             else:
                 link.pack_forget()
         self._update_estimate()
@@ -1439,7 +1692,7 @@ class App:
             self.footer_label.configure(text=self._footer_note, fg=self.themer.p["ok"])
         else:
             self.footer_label.configure(
-                text="The window minimizes while capturing. Press Esc to stop.",
+                text=tr("The window minimizes while capturing. Press Esc to stop."),
                 fg=self.themer.p["muted"],
             )  # fmt: skip
 
@@ -1451,7 +1704,7 @@ class App:
         self.views["run"] = view
         holder = self._frame(view, bg="bg")
         holder.place(relx=0.5, rely=0.46, anchor="center")
-        self.run_title = self._label(holder, "Capturing…", bg="bg", font=self.fonts.big)
+        self.run_title = self._label(holder, tr("Capturing…"), bg="bg", font=self.fonts.big)
         self.run_title.pack()
         self.run_sub = self._label(
             holder, "", role="muted", bg="bg", justify="center", wraplength=int(520 * s)
@@ -1469,30 +1722,37 @@ class App:
         buttons = self._frame(holder, bg="bg")
         buttons.pack()
         self.resume_button = self._button(
-            buttons, "Resume", self._on_resume, kind="primary", parent_bg="bg", height=40,
+            buttons, tr("Resume"), self._on_resume, kind="primary", parent_bg="bg", height=40,
             min_width=130, bold=True,
         )  # fmt: skip
         self.stop_button = self._button(
-            buttons, "Stop", self._on_stop, parent_bg="bg", height=40, min_width=110
+            buttons, tr("Stop"), self._on_stop, parent_bg="bg", height=40, min_width=110
         )  # fmt: skip
         self.stop_button.pack(side="right")
 
     def _set_run_state(self, state: str, count: int = 0, total: int = 0) -> None:
         self.progress.configure(maximum=max(1, total), value=count)
-        self.run_count.configure(text=f"{count} of {total} pages" if total else "")
+        self.run_count.configure(
+            text=tr("{count} of {total} pages", count=count, total=total) if total else ""
+        )  # fmt: skip
         if state == "running":
-            self.run_title.configure(text="Capturing…")
-            self.run_sub.configure(text="Press Esc to stop. Please keep your hands off the mouse.")
+            self.run_title.configure(text=tr("Capturing…"))
+            self.run_sub.configure(
+                text=tr("Press Esc to stop. Please keep your hands off the mouse.")
+            )  # fmt: skip
             self.resume_button.pack_forget()
         elif state == "paused":
-            self.run_title.configure(text="Paused")
+            self.run_title.configure(text=tr("Paused"))
             self.run_sub.configure(
-                text=f"Paused after {count} pages. Use the reader or other apps, then press Resume."
+                text=tr(
+                    "Paused after {count} pages. Use the reader or other apps, then press Resume.",
+                    count=count,
+                )
             )  # fmt: skip
             self.resume_button.pack(side="left", padx=(0, 10))
         elif state == "stopping":
-            self.run_title.configure(text="Stopping…")
-            self.run_sub.configure(text="Finishing the current page.")
+            self.run_title.configure(text=tr("Stopping…"))
+            self.run_sub.configure(text=tr("Finishing the current page."))
             self.resume_button.pack_forget()
         self.stop_button.set_enabled(state != "stopping")
         self.resume_button.set_enabled(state == "paused")
@@ -1502,7 +1762,7 @@ class App:
     def _quality_value(self) -> int:
         quality = 95
         for value, label in QUALITY_CHOICES:
-            if label == self.quality_var.get():
+            if tr(label) == self.quality_var.get():
                 quality = value
         return quality
 
@@ -1540,9 +1800,11 @@ class App:
         delay = int(text) if text.isdigit() else legacy.DEFAULT_DELAY_MS
         if self.format == "PNG" and delay < PNG_SAFE_DELAY_MS:
             hint.configure(
-                text="PNG pages are slower to save and the PDF takes longer. If pages come out "
-                f"missed or repeated, raise the page-turn delay (try {PNG_SAFE_DELAY_MS} ms "
-                "or more)."
+                text=tr(
+                    "PNG pages are slower to save and the PDF takes longer. If pages come out "
+                    "missed or repeated, raise the page-turn delay (try {ms} ms or more).",
+                    ms=PNG_SAFE_DELAY_MS,
+                )
             )
             hint.pack(fill="x", pady=(2, 0))
         else:
@@ -1571,9 +1833,9 @@ class App:
     def _collect_request(self) -> tuple[CaptureRequest | None, str]:
         profile = self.current_profile()
         if profile is None:
-            return None, "Choose a reader profile first."
+            return None, tr("Choose a reader profile first.")
         if not self._profile_fits(profile):
-            return None, "This profile doesn’t fit your current screen. Adjust it first."
+            return None, tr("This profile doesn’t fit your current screen. Adjust it first.")
 
         def number(var: tk.StringVar) -> int | None:
             text = var.get().strip()
@@ -1581,10 +1843,10 @@ class App:
 
         pages = number(self.pages_var)
         if pages is None or pages < 1:
-            return None, "Enter how many pages to capture (at least 1)."
+            return None, tr("Enter how many pages to capture (at least 1).")
         delay = number(self.delay_var)
         if delay is None:
-            return None, "The page-turn delay must be a whole number of milliseconds."
+            return None, tr("The page-turn delay must be a whole number of milliseconds.")
         pause_pages, pause_error = parse_pause_pages(self.pause_var.get(), pages)
         if pause_error:
             return None, pause_error
@@ -1595,7 +1857,8 @@ class App:
             for rule in rules:
                 path = rule.style.image_path
                 if rule.enabled and rule.style.kind == "image" and not os.path.isfile(path):
-                    return None, f"Watermark image not found: {os.path.basename(path) or '(none)'}"
+                    return None, tr("Watermark image not found: {name}",
+                              name=os.path.basename(path) or "-")
         quality = self._quality_value()
         session_name = self._full_name(self.name_var.get().strip() or self._default_session_name())
         pdf_typed = self.pdf_var.get().strip()
@@ -1608,8 +1871,11 @@ class App:
             book_start = int(start_text) if start_text.isdigit() and int(start_text) > 0 else 1
             if book_start - 1 + pages > book_total:
                 return None, (
-                    f"The book has {book_total} pages, so starting at page {book_start} you can "
-                    f"capture at most {max(0, book_total - book_start + 1)} pages."
+                    tr(
+                        "The book has {total} pages, so starting at page {start} you can capture "
+                        "at most {most} pages.", total=book_total, start=book_start,
+                        most=max(0, book_total - book_start + 1),
+                    )
                 )
         request = CaptureRequest(
             profile=dict(profile), total_pages=pages, pause_pages=pause_pages, delay_ms=delay,
@@ -1635,7 +1901,7 @@ class App:
             if from_shortcut:
                 # the Capture tab may not be in view (another tab, minimized, in the tray):
                 # a small window says what is wrong without bringing the main window forward
-                NoticeWindow(self, "The capture cannot start", problem)
+                NoticeWindow(self, tr("The capture cannot start"), problem)
             else:
                 self._show_footer_error(problem)
             return
@@ -1681,7 +1947,9 @@ class App:
                 if kind == "progress":
                     _kind, count, total = event
                     self.progress.configure(maximum=max(1, total), value=count)
-                    self.run_count.configure(text=f"{count} of {total} pages")
+                    self.run_count.configure(
+                        text=tr("{count} of {total} pages", count=count, total=total)
+                    )  # fmt: skip
                 elif kind == "started":
                     self.audio.notify(SoundEvent.CAPTURE_STARTED)
                 elif kind == "paused":
@@ -1793,16 +2061,18 @@ class App:
         self.result_row = self._frame(holder, bg="bg")
         self.result_row.pack()
         self.result_button = self._button(
-            self.result_row, "New capture", self._on_new_capture, kind="primary", parent_bg="bg",
+            self.result_row, tr(
+                "New capture"
+            ), self._on_new_capture, kind="primary", parent_bg="bg",  # fmt: skip
             height=42, min_width=170, bold=True,
         )  # fmt: skip
         self.result_button.pack(side="right")
         self.open_folder_button = self._button(
-            self.result_row, "Open folder", self._on_open_result_folder, parent_bg="bg",
+            self.result_row, tr("Open folder"), self._on_open_result_folder, parent_bg="bg",
             height=42, min_width=130,
         )  # fmt: skip
         self.resume_result_button = self._button(
-            self.result_row, "Resume…", self._on_resume_from_result, kind="primary",
+            self.result_row, tr("Resume…"), self._on_resume_from_result, kind="primary",
             parent_bg="bg", height=42, min_width=130, bold=True,
         )  # fmt: skip
         self._result_folder = ""
@@ -1811,39 +2081,43 @@ class App:
         self.select_tab("capture")  # the result (or the new-capture screen) is on this tab
         lines: list[str] = []
         if result.captured == 0:
-            title = "Capture failed" if result.error else "Nothing captured"
-            lines.append(result.error or "No images were captured.")
+            title = tr("Capture failed") if result.error else tr("Nothing captured")
+            lines.append(result.error or tr("No images were captured."))
         else:
-            title = "Capture stopped" if result.cancelled else "Capture complete"
+            title = tr("Capture stopped") if result.cancelled else tr("Capture complete")
             if result.error:
-                title = "Capture stopped early"
+                title = tr("Capture stopped early")
                 lines.append(result.error)
-            lines.append(f"{result.captured} of {result.total} pages captured.")
+            lines.append(tr(
+                "{count} of {total} pages captured.", count=result.captured, total=result.total
+            ))
             if result.watermarked_pages:
                 shown = ", ".join(str(page) for page in result.watermarked_pages[:6])
                 more = "…" if len(result.watermarked_pages) > 6 else ""
-                lines.append(f"Watermark added to PDF page(s) {shown}{more}")
+                lines.append(
+                    tr("Watermark added to PDF page(s) {shown}{more}", shown=shown, more=more)
+                )  # fmt: skip
             lines.extend(result.notes)
             if result.pdf_path:
-                lines.append(f"PDF created: {os.path.basename(result.pdf_path)}")
+                lines.append(tr("PDF created: {name}", name=os.path.basename(result.pdf_path)))
             if result.pdf_failed:
-                lines.append("The PDF could not be created. Your screenshots were kept.")
+                lines.append(tr("The PDF could not be created. Your screenshots were kept."))
             if result.images_deleted:
                 lines.append(
-                    "Screenshots deleted."
+                    tr("Screenshots deleted.")
                     if not result.pdf_path
-                    else "Screenshots deleted; the PDF was kept."
+                    else tr("Screenshots deleted; the PDF was kept.")
                 )
             elif result.delete_failed:
-                lines.append("Some screenshots could not be deleted.")
+                lines.append(tr("Some screenshots could not be deleted."))
             elif not result.pdf_failed:
-                lines.append("Screenshots kept.")
+                lines.append(tr("Screenshots kept."))
         if result.resumable and result.captured:
-            lines.append("You can resume this capture later from Sessions.")
+            lines.append(tr("You can resume this capture later from Sessions."))
         if result.stop_reason == "esc":
-            lines.append("Stopped with the Esc key.")
+            lines.append(tr("Stopped with the Esc key."))
         elif result.stop_reason == "corner":
-            lines.append("Stopped because the mouse was moved to a screen corner.")
+            lines.append(tr("Stopped because the mouse was moved to a screen corner."))
         self.result_title.configure(text=title)
         self.result_lines.configure(text="\n".join(lines))
         self.refresh_sessions_badge()
@@ -1884,7 +2158,7 @@ class App:
             return
         NoticeWindow(
             self, title, "\n".join(line for line in lines[:4] if line), "OK",
-            second=("Show window", self.tray_service.restore),
+            second=(tr("Show window"), self.tray_service.restore),
         )  # fmt: skip
 
     # ------------------------------------------------------------- export and import
@@ -1894,7 +2168,7 @@ class App:
         path = filedialog.asksaveasfilename(
             parent=parent or self.root, title="Export settings",
             defaultextension=".json", initialfile="BookScreenshot-settings.json",
-            filetypes=[("BookScreenshot settings", "*.json")],
+            filetypes=[(tr("BookScreenshot settings"), "*.json")],
         )  # fmt: skip
         if not path:
             return
@@ -1903,9 +2177,9 @@ class App:
                 path, settings_transfer.build_export(legacy.CONFIG, display_version())
             )
         except OSError as exc:
-            self._say("Export settings", f"The file could not be written: {exc}")
+            self._say("Export settings", tr('The file could not be written: {exc}', exc=exc))
             return
-        self._say("Export settings", f"Your settings were saved in:\n{path}")
+        self._say("Export settings", tr('Your settings were saved in:\n{path}', path=path))
 
     def import_settings(self, parent: tk.Misc | None = None) -> None:
         """Load settings from a file, after asking; the program restarts to use them."""
@@ -1913,7 +2187,7 @@ class App:
             return
         path = filedialog.askopenfilename(
             parent=parent or self.root, title="Import settings",
-            filetypes=[("BookScreenshot settings", "*.json"), ("All files", "*.*")],
+            filetypes=[(tr("BookScreenshot settings"), "*.json"), (tr("All files"), "*.*")],
         )  # fmt: skip
         if not path:
             return
@@ -1924,8 +2198,11 @@ class App:
         what = ", ".join(settings_transfer.describe(data))
         Dialog(
             self, "Import settings",
-            f"This replaces your current {what} with the ones in the file. A copy of the "
-            "current ones is kept first. BookScreenshot restarts to use the new settings.",
+            tr(
+                'This replaces your current {what} with the ones in the '
+                'file. A copy of the current ones is kept first. '
+                'BookScreenshot restarts to use the new settings.'
+            , what=what),
             [("Cancel", "no", "secondary"), ("Import and restart", "go", "primary")],
             default="no", cancel="no", heading="Import settings?",
             on_result=lambda key: self._finish_import(data) if key == "go" else None,
@@ -1935,7 +2212,7 @@ class App:
         try:
             settings_transfer.apply_import(legacy.CONFIG, data)
         except OSError as exc:
-            self._say("Import settings", f"The settings could not be saved: {exc}")
+            self._say("Import settings", tr('The settings could not be saved: {exc}', exc=exc))
             return
         self.restart()
 
@@ -1948,7 +2225,11 @@ class App:
             )  # fmt: skip
         except OSError as exc:
             self._say(
-                "Restart", f"BookScreenshot could not restart itself ({exc}). Please open it again."
+                "Restart", tr(
+                        'BookScreenshot could not restart itself ({exc}). Please '
+                        'open it again.'
+                    , exc=exc
+                )  # fmt: skip
             )
         self._closing = True
         self._destroy()
@@ -1979,35 +2260,14 @@ class App:
     def set_audio_enabled(self, enabled: bool) -> None:
         self.audio_enabled = bool(enabled)
         self.prefs.set("audio_enabled", self.audio_enabled)
+        self.sound_button.set_on(self.audio_enabled)
+        settings = self.pages.get("settings")
+        if settings is not None and settings.winfo_exists():
+            settings.audio_switch.set(self.audio_enabled)
         if self.audio_enabled:
             self._prompt_unsupported_sounds()
         else:
             self.audio.stop()
-
-    def _startup_prompts(self) -> None:
-        if self._closing:
-            return
-        if not self.prefs.get("audio_prompted", False):
-            self._first_launch_audio_prompt()
-        elif self.audio_enabled:
-            self._prompt_unsupported_sounds()
-
-    def _first_launch_audio_prompt(self) -> None:
-        def answered(key: str) -> None:
-            self.prefs.set("audio_prompted", True)  # asked once; never again on later launches
-            self.set_audio_enabled(key == "on")
-            settings = self.pages.get("settings")
-            if settings is not None and settings.winfo_exists():
-                settings.audio_switch.set(self.audio_enabled)
-
-        Dialog(
-            self, "Audio notifications",
-            "BookScreenshot can play short, subtle sounds when a capture starts, pauses, "
-            "resumes, finishes or fails, and when a PDF is ready.\n\nYou can change this at any "
-            "time in Settings → Sounds, and use your own sounds there too.",
-            [("Keep disabled", "off", "secondary"), ("Enable", "on", "primary")],
-            default="off", cancel="off", heading="Play notification sounds?", on_result=answered,
-        )  # fmt: skip
 
     def is_prompt_hidden(self, prompt_id: str) -> bool:
         return prompt_id in self.hidden_prompts
@@ -2021,7 +2281,7 @@ class App:
 
     def _prompt_unsupported_sounds(self) -> None:
         """Tell the user (once per session) about custom files that need extra audio support."""
-        if self._prompted_unsupported or not self.audio_enabled:
+        if self._closing or self._prompted_unsupported or not self.audio_enabled:
             return
         if self.is_prompt_hidden("unsupported_audio"):
             return
@@ -2034,11 +2294,14 @@ class App:
         more = f"\n  …and {len(names) - 6} more" if len(names) > 6 else ""
         dialog = Dialog(
             self, "Additional audio support",
-            f"Some of your custom sound files use a format that needs additional audio support "
-            f"(such as MP3 or FLAC):\n\n{shown}{more}\n\nInstalling the optional “miniaudio” "
-            "component enables these formats. WAV sounds work without it, and BookScreenshot keeps "
-            "working normally if you choose Not now. You can install it later in "
-            "Settings → Sounds.",
+            tr(
+                'Some of your custom sound files use a format that needs '
+                'additional audio support (such as MP3 or '
+                'FLAC):\n\n{shown}{more}\n\nInstalling the optional “miniaudio” '
+                'component enables these formats. WAV sounds work without '
+                'it, and BookScreenshot keeps working normally if you choose '
+                'Not now. You can install it later in Settings → Sounds.'
+            , shown=shown, more=more),
             [("Not now", "no", "secondary"), ("Install…", "install", "primary")],
             default="install", cancel="no", heading="Some sounds can’t be played yet",
             on_result=lambda key: self._after_unsupported_prompt(key, dialog.checked),
@@ -2057,21 +2320,24 @@ class App:
         folder = self.audio.support.managed_dir
         Dialog(
             self, "Install additional audio support",
-            "This installs the optional “miniaudio” component (and its helper “cffi”) so MP3, "
-            "FLAC and OGG files can be used for notifications.\n\n"
-            "• It is downloaded from PyPI, the official Python package index.\n"
-            "• The files are checked against PyPI’s published checksums before use.\n"
-            f"• They are stored only in BookScreenshot’s own folder:\n  {folder}\n"
-            "• Your system Python is not changed, and no restart is needed.\n\n"
-            "Both are free software: miniaudio under the MIT License and cffi under the MIT "
-            "No Attribution License.",
+            tr(
+                'This installs the optional “miniaudio” component (and its '
+                'helper “cffi”) so MP3, FLAC and OGG files can be used for '
+                'notifications.\n\n• It is downloaded from PyPI, the official '
+                'Python package index.\n• The files are checked against '
+                'PyPI’s published checksums before use.\n• They are stored '
+                'only in BookScreenshot’s own folder:\n  {folder}\n• Your '
+                'system Python is not changed, and no restart is '
+                'needed.\n\nBoth are free software: miniaudio under the MIT '
+                'License and cffi under the MIT No Attribution License.'
+            , folder=folder),
             [("Cancel", "no", "secondary"), ("Install", "install", "primary")],
             default="install", cancel="no", heading="Install additional audio support?",
             links=[
-                ("miniaudio project", "https://github.com/irmen/pyminiaudio"),
-                ("miniaudio license", "https://github.com/irmen/pyminiaudio/blob/master/LICENSE"),
-                ("cffi project", "https://github.com/python-cffi/cffi"),
-                ("cffi license", "https://github.com/python-cffi/cffi/blob/main/LICENSE"),
+                (tr("miniaudio project"), "https://github.com/irmen/pyminiaudio"),
+                (tr("miniaudio license"), "https://github.com/irmen/pyminiaudio/blob/master/LICENSE"),
+                (tr("cffi project"), "https://github.com/python-cffi/cffi"),
+                (tr("cffi license"), "https://github.com/python-cffi/cffi/blob/main/LICENSE"),
             ],
             on_result=lambda key: InstallDialog(self, on_finished) if key == "install" else None,
         )  # fmt: skip
@@ -2080,10 +2346,18 @@ class App:
         text = audio_installer.manual_instructions(
             self.audio.support.managed_dir, frozen=bool(getattr(sys, "frozen", False))
         )
+        if is_rtl():  # the guide above the box is in Persian: the box keeps what gets copied
+            commands = [
+                line.strip().removeprefix("2. Run:").strip()
+                for line in text.split("\n")
+                if "://" in line or "pip install" in line
+            ]
+            version = f"Python {sys.version_info[0]}.{sys.version_info[1]} (64-bit)"
+            text = "\n\n".join([version, *commands])
         Dialog(
             self, "Manual installation", "Install additional audio support yourself:",
             [("Close", "close", "primary")], default="close", cancel="close", text=text,
-            text_height=22, width=600,
+            text_height=12 if is_rtl() else 22, width=600,  # the Persian guide is taller
         )  # fmt: skip
 
     def after_audio_support_changed(self, ok: bool) -> None:
@@ -2097,7 +2371,7 @@ class App:
             return
         images, problem = check_resumable(record)
         if not problem and not self._profile_fits(record.profile):
-            problem = "The reader profile used by this capture doesn’t fit your current screen."
+            problem = tr("The reader profile used by this capture doesn’t fit your current screen.")
         if problem:
             Dialog(
                 self, "Can’t resume", problem, [("OK", "ok", "primary")], default="ok",
@@ -2131,8 +2405,10 @@ class App:
 
         Dialog(
             self, "Remove session",
-            f"“{record.name}” will no longer be offered for resuming. Its {record.captured} "
-            "screenshots are not deleted.",
+            tr(
+                '“{name}” will no longer be offered for resuming. Its '
+                '{captured} screenshots are not deleted.'
+            , name=record.name, captured=record.captured),
             [("Cancel", "no", "secondary"), ("Remove", "remove", "primary")],
             default="no", cancel="no", heading="Remove this session?", on_result=answered,
         )  # fmt: skip
@@ -2175,11 +2451,11 @@ class App:
 
     def _update_wm_summary(self) -> None:
         if not self.watermark_rules:
-            text = "No watermarks set up yet."
+            text = tr("No watermarks set up yet.")
         else:
             names = [wm.describe_rule(rule) for rule in self.watermark_rules]
             text = "; ".join(names[:3]) + (
-                f"; …and {len(names) - 3} more" if len(names) > 3 else ""
+                "; " + tr("…and {count} more", count=len(names) - 3) if len(names) > 3 else ""
             )
         self.wm_summary.configure(text=text)
 
@@ -2197,7 +2473,7 @@ class App:
     def watermarks_changed(self, rules: list[wm.WatermarkRule]) -> None:
         """The watermark list was edited (in the tab or the screenshot editor): store it now.
 
-        The "Watermark selected pages" switch turns on when the first watermark appears and
+        The tr("Watermark selected pages") switch turns on when the first watermark appears and
         off when the last one is removed; otherwise it stays as the person set it."""
         had_rules = bool(self.watermark_rules)
         self.watermark_rules = rules
@@ -2229,8 +2505,11 @@ class App:
             self.snapshot = None  # a snapshot of the old screen no longer matches
         self._refresh_profiles(update_delay=False)
         self._footer_note = (
-            f"Display {'changed to' if changed else 'detected:'} {current[0]} × {current[1]}. "
-            "Profiles updated."
+            tr(
+                "Display changed to {width} × {height}. Profiles updated." if changed
+                else "Display detected: {width} × {height}. Profiles updated.",
+                width=current[0], height=current[1],
+            )
         )
         self._update_footer()
 
@@ -2245,7 +2524,9 @@ class App:
         before = displayrot.orientation()
         if before is None:
             self._say(
-                "Rotate display", "Windows would not tell this program how the display is turned."
+                "Rotate display", tr(
+                    "Windows would not tell this program how the display is turned."
+                )  # fmt: skip
             )
             return
         target = displayrot.next_orientation(before)
@@ -2305,10 +2586,10 @@ class App:
     def pick_folder(self, kind: str) -> None:
         """The folder buttons beside the capture name and the PDF name."""
         if kind == "captures":
-            title, current = "Choose where the screenshots go", self.captures_dir
+            title, current = tr("Choose where the screenshots go"), self.captures_dir
             current = current or self.default_captures_dir()
         else:
-            title, current = "Choose where the PDF goes", self.pdf_dir
+            title, current = tr("Choose where the PDF goes"), self.pdf_dir
             current = current or self.captures_dir or self.default_captures_dir()
         chosen = filedialog.askdirectory(
             parent=self.root, title=title, initialdir=current, mustexist=False
@@ -2366,4 +2647,10 @@ class App:
 
 
 def run() -> None:
-    App().run()
+    state = None
+    while True:
+        app = App(state)
+        app.run()
+        state = app.reload_state
+        if state is None:
+            return

@@ -97,3 +97,19 @@ def test_marks_never_touch_their_letter_or_each_other(base, marks):
 def test_a_vowel_typed_before_shadda_still_sits_on_top_of_it():
     places = textdraw.mark_places(font(), "ب", FATHA + SHADDA)
     assert [mark for mark, _x, _y in places] == [SHADDA, FATHA]
+
+
+def test_a_mark_on_a_lam_alef_ligature_sits_over_the_alef_not_the_middle():
+    f = font()
+    glyphs = "".join(c.glyph for c in rtl.layout_line("ثلا", force_rtl=True)[0])
+    ligature = next(char for char in glyphs if char in textdraw.LAM_ALEF)  # lam + alef, one glyph
+    left, right = textdraw._ink_span(f, ligature)
+    middle = (left + right) / 2
+    tanween = "\u064b"
+    x = textdraw.mark_x(f, 0.0, ligature, tanween) + textdraw._ink_center(f, tanween)
+    assert x < left + (right - left) * 0.3 and x < middle  # over the alef side, the left part
+    # an ordinary letter keeps its mark in the middle
+    alef = rtl.shape("ا")
+    box = textdraw._ink_span(f, alef)
+    centered = textdraw.mark_x(f, 0.0, alef, tanween) + textdraw._ink_center(f, tanween)
+    assert abs(centered - (box[0] + box[1]) / 2) < 1

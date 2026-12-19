@@ -8,6 +8,7 @@ from datetime import datetime
 from tkinter import ttk
 from typing import TYPE_CHECKING
 
+from ..i18n import mirror, shown_name, tr
 from ..sessions import FAILED, IN_PROGRESS, SessionRecord, next_page_number
 from .widgets import (
     Card,
@@ -24,10 +25,10 @@ if TYPE_CHECKING:  # pragma: no cover
 
 def status_text(record: SessionRecord) -> str:
     if record.status == IN_PROGRESS:
-        return "Interrupted"
+        return tr("Interrupted")
     if record.status == FAILED:
-        return "Stopped by an error"
-    return "Stopped"
+        return tr("Stopped by an error")
+    return tr("Stopped")
 
 
 def when_text(iso: str) -> str:
@@ -47,13 +48,13 @@ class SessionsPage(tk.Frame):
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
 
-        app._label(self, "Unfinished captures", bg="bg", font=app.fonts.heading).pack(
+        app._label(self, tr("Unfinished captures"), bg="bg", font=app.fonts.heading).pack(
             anchor="w", padx=int(24 * s), pady=(int(18 * s), 0)
         )
         app._label(
             self,
-            "A capture that was stopped, interrupted or hit an error can be continued here. "
-            "Your screenshots stay where they are; removing an entry never deletes them.",
+            tr("A capture that was stopped, interrupted or hit an error can be continued here. "
+            "Your screenshots stay where they are; removing an entry never deletes them."),
             role="muted", bg="bg", font=app.fonts.small, justify="left", wraplength=int(580 * s),
         ).pack(anchor="w", padx=int(24 * s), pady=(int(4 * s), int(10 * s)))  # fmt: skip
         self.scroller = ScrollFrame(self, app.themer)
@@ -70,7 +71,9 @@ class SessionsPage(tk.Frame):
         records = app.sessions.list()
         app.refresh_sessions_badge()
         if not records:
-            app._label(self.scroller.inner, "No unfinished captures.", role="muted", bg="bg").pack(
+            app._label(
+                self.scroller.inner, tr("No unfinished captures."), role="muted", bg="bg"
+            ).pack(  # fmt: skip
                 anchor="w", pady=int(20 * s)
             )
         for record in records:
@@ -82,11 +85,11 @@ class SessionsPage(tk.Frame):
             info = app._frame(top)
             info.pack(side="left", fill="x", expand=True)
             app._label(info, record.name, font=app.fonts.bold).pack(anchor="w")
-            detail = (
-                f"{record.captured} of {record.total_pages} pages  ·  "
-                f"{record.profile.get('name', 'Profile')}  ·  {status_text(record)}  ·  "
-                f"{when_text(record.updated)}"
-            )
+            detail = "  ·  ".join((
+                tr("{count} of {total} pages", count=record.captured, total=record.total_pages),
+                shown_name(record.profile.get("name", tr("Profile"))), status_text(record),
+                when_text(record.updated),
+            ))  # fmt: skip
             app._label(
                 info, detail, role="muted", font=app.fonts.small, justify="left",
                 wraplength=int(360 * s),
@@ -94,13 +97,14 @@ class SessionsPage(tk.Frame):
             buttons = app._frame(top)
             buttons.pack(side="right")
             PillButton(
-                buttons, app.themer, s, "Resume", lambda r=record: self._resume(r),
+                buttons, app.themer, s, tr("Resume"), lambda r=record: self._resume(r),
                 kind="primary", font=app.fonts.bold, height=32, min_width=84,
             ).pack(side="right")  # fmt: skip
             PillButton(
-                buttons, app.themer, s, "Remove", lambda r=record: self._remove(r),
+                buttons, app.themer, s, tr("Remove"), lambda r=record: self._remove(r),
                 font=app.fonts.base, height=32,
             ).pack(side="right", padx=(0, 8))  # fmt: skip
+        mirror(self.scroller.inner)
 
     def _resume(self, record: SessionRecord) -> None:
         self.app.resume_session(record, on_started=lambda: self.app.select_tab("capture"))
@@ -122,21 +126,26 @@ class ResumeDialog(tk.Toplevel):
         self.next_page = next_page_number(images)
         self.captured = len(images)
         s = app.scale
-        self.title("Resume capture")
+        self.title(tr("Resume capture"))
         self.transient(app.root)
         self.resizable(False, False)
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
         body = app._frame(self, bg="bg")
         body.pack(padx=int(24 * s), pady=int(20 * s))
-        app._label(body, f"Resume “{record.name}”?", bg="bg", font=app.fonts.heading).pack(
+        app._label(
+            body, tr('Resume “{name}”?', name=record.name), bg="bg", font=app.fonts.heading
+        ).pack(  # fmt: skip
             anchor="w"
         )
         app._label(
             body,
-            f"{self.captured} of {record.total_pages} pages are captured. Open the book in your "
-            "reader at the page you want to continue from, then press Resume. BookScreenshot "
-            "minimizes and carries on from there.",
+            tr(
+                '{done} of {total} pages are captured. Open the book in your '
+                'reader at the page you want to continue from, then press Resume. '
+                'BookScreenshot minimizes and carries on from there.',
+                done=self.captured, total=record.total_pages
+            ),  # fmt: skip
             bg="bg", justify="left", wraplength=int(440 * s),
         ).pack(anchor="w", pady=(int(8 * s), int(14 * s)))  # fmt: skip
 
@@ -145,8 +154,8 @@ class ResumeDialog(tk.Toplevel):
         self.start_var = tk.StringVar(value=str(self.next_page))
         self.total_var = tk.StringVar(value=str(record.total_pages))
         for column, (label, var, high) in enumerate(
-            (("Continue from page", self.start_var, self.next_page),
-             ("Total pages in the book", self.total_var, 100000))
+            ((tr("Continue from page"), self.start_var, self.next_page),
+             (tr("Total pages in the book"), self.total_var, 100000))
         ):  # fmt: skip
             cell = app._frame(row, bg="bg")
             cell.grid(row=0, column=column, sticky="w", padx=(0, int(18 * s)))
@@ -167,12 +176,12 @@ class ResumeDialog(tk.Toplevel):
         buttons = app._frame(body, bg="bg")
         buttons.pack(fill="x", pady=(int(18 * s), 0))
         self.go = PillButton(
-            buttons, app.themer, s, "Resume", self._resume, kind="primary", font=app.fonts.bold,
+            buttons, app.themer, s, tr("Resume"), self._resume, kind="primary", font=app.fonts.bold,
             parent_bg="bg", min_width=100,
         )  # fmt: skip
         self.go.pack(side="right")
         PillButton(
-            buttons, app.themer, s, "Cancel", self.destroy, font=app.fonts.base, parent_bg="bg",
+            buttons, app.themer, s, tr("Cancel"), self.destroy, font=app.fonts.base, parent_bg="bg",
         ).pack(side="right", padx=(0, 8))  # fmt: skip
         self.bind("<Escape>", lambda _e: self.destroy())
         self.bind("<Return>", lambda _e: self._resume())
@@ -204,21 +213,26 @@ class ResumeDialog(tk.Toplevel):
         if values is None:
             self.left_label.configure(text="")
             self.note.configure(
-                text=f"Continue from a page between 1 and {self.next_page}, and a total that "
-                "is at least that page.",
+                text=tr(
+                    'Continue from a page between 1 and {next}, and a total that '
+                    'is at least that page.'
+                , next=self.next_page),
                 fg=self.app.themer.p["danger"],
             )  # fmt: skip
             return
         start, total = values
         left = total - start + 1
         self.left_label.configure(
-            text=f"{left} page{'s' if left != 1 else ''} left to capture (page {start} to {total})"
+            text=tr(
+                'Pages left to capture: {left} (page {start} to {total})'
+            , left=left, start=start, total=total)
         )
         replaced = self.next_page - start
         self.note.configure(
             text=(
-                f"The {replaced} screenshot{'s' if replaced != 1 else ''} from page {start} on "
-                "will be replaced."
+                tr(
+                    'Screenshots from page {start} on will be replaced: {count}.'
+                , start=start, count=replaced)
                 if replaced
                 else ""
             ),

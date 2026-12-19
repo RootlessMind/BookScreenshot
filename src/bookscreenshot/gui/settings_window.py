@@ -21,11 +21,13 @@ from .. import (
     hotkeys,
 )
 from ..audio import SoundEvent, installer
+from ..i18n import is_rtl, tr
 from .dialogs import LinkField, open_link
 from .fs import open_folder
 from .shortcut_dialog import ShortcutDialog
 from .widgets import (
     Card,
+    CopyIcon,
     PillButton,
     ScrollFrame,
     Segmented,
@@ -53,6 +55,11 @@ EVENT_LABELS = {
 
 # the screenshot shortcuts are shown on the Screenshot tab, beside their buttons
 SETTINGS_ACTIONS = [a for a in hotkeys.ACTIONS if a.mode is None]
+
+
+def _release_date() -> str:
+    month, day, year = RELEASE_DATE.replace(",", "").split()
+    return tr("{month} {day}, {year}", month=tr(month), day=day, year=year)
 
 
 class SettingsPage(tk.Frame):
@@ -83,6 +90,7 @@ class SettingsPage(tk.Frame):
         )  # re-applies status colors on theme change
 
     def on_show(self) -> None:
+        self.create_folder_switch.set(not self.app.is_prompt_hidden("create_folder"))
         self.app.audio.support.check(force=True)  # pick up an install done outside the app
         self.refresh()
         self._refresh_shortcuts()
@@ -114,17 +122,17 @@ class SettingsPage(tk.Frame):
 
     def _build_appearance(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("Appearance")
+        body = self._section(tr("Appearance"))
         row = self._row(
-            body, "Switch themes instantly",
-            "Skip the fade when changing between light and dark.",
+            body, tr("Switch themes instantly"),
+            tr("Skip the fade when changing between light and dark."),
         )  # fmt: skip
         self.instant_switch = Switch(row, app.themer, s, app.fade_instant, self._on_instant_changed)
         self.instant_switch.pack(side="right")
 
         row = self._row(
-            body, "Fade duration (seconds)",
-            "The window fades out and back in while the colors change. 0 switches instantly.",
+            body, tr("Fade duration (seconds)"),
+            tr("The window fades out and back in while the colors change. 0 switches instantly."),
         )  # fmt: skip
         self.fade_var = tk.StringVar(value=f"{app.fade_seconds:g}")
         self.fade_spin = ttk.Spinbox(
@@ -156,44 +164,54 @@ class SettingsPage(tk.Frame):
 
     def _build_capture(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("Capture")
+        body = self._section(tr("Capture"))
         row = self._row(
-            body, "When a capture finishes",
-            "Show the result screen, or go straight to a new capture with a one-line summary.",
+            body, tr("When a capture finishes"),
+            tr("Show the result screen, or go straight to a new capture with a one-line summary."),
         )  # fmt: skip
         Segmented(
-            row, app.themer, s, [("result", "Show result"), ("new", "New capture")],
+            row, app.themer, s, [("result", tr("Show result")), ("new", tr("New capture"))],
             app.after_finish, app.set_after_finish, app.fonts.small,
         ).pack(side="right")  # fmt: skip
         row = self._row(
-            body, "Stop when the mouse rests in a screen corner",
-            "Hold the pointer in any corner for a moment to stop, like pressing Esc.",
+            body, tr("Stop when the mouse rests in a screen corner"),
+            tr("Hold the pointer in any corner for a moment to stop, like pressing Esc."),
         )  # fmt: skip
         Switch(row, app.themer, s, app.corner_stop, app.set_corner_stop).pack(side="right")
         row = self._row(
-            body, "Keep the computer awake while capturing",
-            "Stops Windows from sleeping or turning the screen off in the middle of a capture.",
+            body, tr("Keep the computer awake while capturing"),
+            tr("Stops Windows from sleeping or turning the screen off in the middle of a capture."),
         )  # fmt: skip
         Switch(row, app.themer, s, app.keep_awake, app.set_keep_awake).pack(side="right")
         row = self._row(
-            body, "Bring this window back when a capture finishes",
-            "If this is off, the window stays where it is and a small notice appears instead.",
+            body, tr("Bring this window back when a capture finishes"),
+            tr("If this is off, the window stays where it is and a small notice appears instead."),
         )  # fmt: skip
         Switch(
             row, app.themer, s, app.finish_bring_back, app.set_finish_bring_back
         ).pack(side="right")  # fmt: skip
+        row = self._row(
+            body, tr("Ask before creating a folder"),
+            tr("When you type a folder that doesn’t exist, ask first. If this is off, it is "
+               "created without asking."),
+        )  # fmt: skip
+        self.create_folder_switch = Switch(
+            row, app.themer, s, not app.is_prompt_hidden("create_folder"),
+            lambda value: app.set_prompt_hidden("create_folder", not value),
+        )  # fmt: skip
+        self.create_folder_switch.pack(side="right")
 
     # -- window ----------------------------------------------------------------------
 
     def _build_window(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("Window")
+        body = self._section(tr("Window"))
         row = self._row(
-            body, "Minimize to the system tray",
-            "The close button hides the window in the tray, an icon by the clock, instead of "
+            body, tr("Minimize to the system tray"),
+            tr("The close button hides the window in the tray, an icon by the clock, instead of "
             "quitting; click the icon to bring the window back, or choose Quit in its menu. "
             "The minimize button still minimizes to the taskbar. Screenshots and captures that "
-            "hide this window use the tray too.",
+            "hide this window use the tray too."),
         )  # fmt: skip
         Switch(
             row, app.themer, s, bool(app.prefs.get("tray_minimize", False)),
@@ -205,14 +223,14 @@ class SettingsPage(tk.Frame):
     def _build_shortcuts(self) -> None:
         app, s = self.app, self.app.scale
         service = app.shortcuts
-        body = self._section("Shortcuts")
+        body = self._section(tr("Shortcuts"))
         hint = (
-            "They work in any program, also while this window is minimized or hidden. "
-            "The screenshot shortcuts are on the Screenshot tab."
+            tr("They work in any program, also while this window is minimized or hidden. "
+            "The screenshot shortcuts are on the Screenshot tab.")
         )
         if not service.available:
-            hint += " (Windows only.)"
-        row = self._row(body, "Use shortcuts anywhere", hint)
+            hint += tr(" (Windows only.)")
+        row = self._row(body, tr("Use shortcuts anywhere"), hint)
         self._shortcut_master = Switch(
             row, app.themer, s, service.model.master_enabled(), self._on_shortcuts_master
         )  # fmt: skip
@@ -222,7 +240,7 @@ class SettingsPage(tk.Frame):
         for action in SETTINGS_ACTIONS:
             holder = app._frame(body)
             holder.pack(fill="x")
-            line = self._row(holder, action.label)
+            line = self._row(holder, tr(action.label))
             button = PillButton(
                 line, app.themer, s, "", lambda a=action.id: self._change_shortcut(a),
                 font=app.fonts.base, height=30, min_width=int(170 * s),
@@ -236,7 +254,7 @@ class SettingsPage(tk.Frame):
         footer = app._frame(body)
         footer.pack(fill="x", pady=(int(14 * s), 0))
         PillButton(
-            footer, app.themer, s, "Reset all to defaults", self._reset_shortcuts,
+            footer, app.themer, s, tr("Reset all to defaults"), self._reset_shortcuts,
             font=app.fonts.base, height=30,
         ).pack(side="left")  # fmt: skip
         self._refresh_shortcuts()
@@ -245,7 +263,7 @@ class SettingsPage(tk.Frame):
         service = self.app.shortcuts
         for action in SETTINGS_ACTIONS:
             combo = service.model.get(action.id)
-            self._shortcut_buttons[action.id].set_text(combo.display if combo else "Not set")
+            self._shortcut_buttons[action.id].set_text(combo.display if combo else tr("Not set"))
             note, reason = self._shortcut_notes[action.id], service.problems.get(action.id)
             if reason and service.model.master_enabled():
                 note.configure(text=reason)
@@ -268,18 +286,18 @@ class SettingsPage(tk.Frame):
 
     def _build_backup(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("Backup")
+        body = self._section(tr("Backup"))
         row = self._row(
-            body, "Export or import settings",
-            "One file with your settings, custom profiles and shortcuts, for a new computer or "
-            "a fresh install. Importing restarts the program.",
+            body, tr("Export or import settings"),
+            tr("One file with your settings, custom profiles and shortcuts, for a new computer or "
+            "a fresh install. Importing restarts the program."),
         )  # fmt: skip
         PillButton(
-            row, app.themer, s, "Import…", lambda: app.import_settings(self),
+            row, app.themer, s, tr("Import…"), lambda: app.import_settings(self),
             font=app.fonts.base, height=32,
         ).pack(side="right")  # fmt: skip
         PillButton(
-            row, app.themer, s, "Export…", lambda: app.export_settings(self),
+            row, app.themer, s, tr("Export…"), lambda: app.export_settings(self),
             font=app.fonts.base, height=32,
         ).pack(side="right", padx=(0, int(8 * s)))  # fmt: skip
 
@@ -287,18 +305,18 @@ class SettingsPage(tk.Frame):
 
     def _build_sounds(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("Sounds")
+        body = self._section(tr("Sounds"))
         row = self._row(
-            body, "Play notification sounds",
-            "Short sounds when a capture starts, pauses, resumes, finishes or fails, and when "
-            "a PDF is ready.",
+            body, tr("Play notification sounds"),
+            tr("Short sounds when a capture starts, pauses, resumes, finishes or fails, and when "
+            "a PDF is ready."),
         )  # fmt: skip
         self.audio_switch = Switch(row, app.themer, s, app.audio_enabled, self._on_audio_toggled)
         self.audio_switch.pack(side="right")
 
         master = self.app._frame(body)
         master.pack(fill="x", pady=(int(14 * s), 0))
-        self.app._label(master, "Master volume").pack(side="left")
+        self.app._label(master, tr("Master volume")).pack(side="left")
         self.master_label = self.app._label(master, "", role="muted", font=app.fonts.small, width=5)
         self.master_label.pack(side="right")
         Slider(
@@ -308,10 +326,11 @@ class SettingsPage(tk.Frame):
         self.master_label.configure(text=f"{app.audio_settings.master_volume}%")
 
         self.app._label(
-            body, "Each notification", role="muted", font=app.fonts.small
+            body, tr("Each notification"), role="muted", font=app.fonts.small
         ).pack(anchor="w", pady=(int(14 * s), 0))  # fmt: skip
         self.event_labels: dict[SoundEvent, tk.Label] = {}
         for event, label in EVENT_LABELS.items():
+            label = tr(label)
             item = app.audio_settings.event(event)
             line = self.app._frame(body)
             line.pack(fill="x", pady=(int(8 * s), 0))
@@ -335,14 +354,14 @@ class SettingsPage(tk.Frame):
             source.pack(fill="x", pady=(int(2 * s), 0), padx=(int(50 * s), 0))
             custom_count = len(app.audio.library.classify(event)[0])
             Segmented(
-                source, app.themer, s, [("default", "Default"), ("custom", "Custom")],
+                source, app.themer, s, [("default", tr("Default")), ("custom", tr("Custom"))],
                 "custom" if item.use_custom else "default",
                 lambda value, e=event: self._on_event_source(e, value), app.fonts.small, height=26,
             ).pack(side="left")  # fmt: skip
             note = (
-                f"{custom_count} custom file{'s' if custom_count != 1 else ''}"
+                tr("{count} custom files", count=custom_count)
                 if custom_count
-                else "no custom files: the default plays"
+                else tr("no custom files: the default plays")
             )
             self.app._label(source, note, role="muted", font=app.fonts.small).pack(
                 side="left", padx=(10, 0)
@@ -350,9 +369,9 @@ class SettingsPage(tk.Frame):
 
         self.app._label(
             body,
-            "Your own sounds: put audio files in the folder named after an event. They replace "
+            tr("Your own sounds: put audio files in the folder named after an event. They replace "
             "that event’s default sound and play in alphabetical order. A new event interrupts "
-            "the previous sound.",
+            "the previous sound."),
             role="muted", font=app.fonts.small, justify="left", wraplength=int(480 * s),
         ).pack(anchor="w", pady=(int(14 * s), 0))  # fmt: skip
         folder_row = self.app._frame(body)
@@ -364,13 +383,13 @@ class SettingsPage(tk.Frame):
         )  # fmt: skip
         entry.pack(side="left", fill="x", expand=True)
         PillButton(
-            folder_row, app.themer, s, "Open folder", self._open_custom_folder,
+            folder_row, app.themer, s, tr("Open folder"), self._open_custom_folder,
             font=app.fonts.base, height=32,
         ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
 
         row = self._row(
-            body, "Offer additional audio support",
-            "Ask about installing MP3/FLAC support when a custom sound needs it.",
+            body, tr("Offer additional audio support"),
+            tr("Ask about installing MP3/FLAC support when a custom sound needs it."),
         )  # fmt: skip
         Switch(
             row, app.themer, s, not app.is_prompt_hidden("unsupported_audio"),
@@ -384,12 +403,12 @@ class SettingsPage(tk.Frame):
         buttons = self.app._frame(body)
         buttons.pack(fill="x", pady=(int(8 * s), 0))
         self.install_button = PillButton(
-            buttons, app.themer, s, "Install additional audio support", self._on_install,
+            buttons, app.themer, s, tr("Install additional audio support"), self._on_install,
             font=app.fonts.base,
         )  # fmt: skip
         self.install_button.pack(side="left")
         PillButton(
-            buttons, app.themer, s, "Manual installation instructions", self._on_manual,
+            buttons, app.themer, s, tr("Manual installation instructions"), self._on_manual,
             font=app.fonts.base,
         ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
 
@@ -430,19 +449,21 @@ class SettingsPage(tk.Frame):
         status = self.app.audio.support.check()
         if status.available:
             self.support_label.configure(
-                text=f"Additional audio support: installed (miniaudio {status.version}). "
-                "MP3, FLAC and OGG files can be used.",
+                text=tr(
+                "Additional audio support: installed (miniaudio {version}). "
+                "MP3, FLAC and OGG files can be used.", version=status.version,
+            ),
                 fg=self.app.themer.p["ok"],
             )  # fmt: skip
-            self.install_button.set_text("Additional audio support installed")
+            self.install_button.set_text(tr("Additional audio support installed"))
             self.install_button.set_enabled(False)
         else:
             self.support_label.configure(
-                text="Additional audio support: not installed. WAV files work without it; "
-                "install it to use MP3, FLAC and OGG files.",
+                text=tr("Additional audio support: not installed. WAV files work without it; "
+                "install it to use MP3, FLAC and OGG files."),
                 fg=self.app.themer.p["muted"],
             )  # fmt: skip
-            self.install_button.set_text("Install additional audio support")
+            self.install_button.set_text(tr("Install additional audio support"))
             self.install_button.set_enabled(True)
 
     def _on_install(self) -> None:
@@ -455,11 +476,11 @@ class SettingsPage(tk.Frame):
 
     def _build_storage(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("Temporary files")
+        body = self._section(tr("Temporary files"))
         self.app._label(
             body,
-            "BookScreenshot keeps everything inside its own folder. Reduced-volume copies of "
-            "sounds are cached in the cache folder; nothing is written elsewhere.",
+            tr("BookScreenshot keeps everything inside its own folder. Reduced-volume copies of "
+            "sounds are cached in the cache folder; nothing is written elsewhere."),
             role="muted", font=app.fonts.small, justify="left", wraplength=int(480 * s),
         ).pack(anchor="w", pady=(int(6 * s), 0))  # fmt: skip
         self.storage_label = self.app._label(body, "", font=app.fonts.small, justify="left")
@@ -467,75 +488,78 @@ class SettingsPage(tk.Frame):
         row = self.app._frame(body)
         row.pack(fill="x", pady=(int(8 * s), 0))
         PillButton(
-            row, app.themer, s, "Clear audio cache", self._clear_audio_cache, font=app.fonts.base
+            row, app.themer, s, tr(
+                "Clear audio cache"
+            ), self._clear_audio_cache, font=app.fonts.base  # fmt: skip
         ).pack(side="left")  # fmt: skip
         PillButton(
-            row, app.themer, s, "Clear other temporary files", self._clear_other_temp,
+            row, app.themer, s, tr("Clear other temporary files"), self._clear_other_temp,
             font=app.fonts.base,
         ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
         self._update_storage()
 
     @staticmethod
     def _size_text(size: int) -> str:
-        return f"{size / 1024 / 1024:.1f} MB" if size >= 1024 * 1024 else f"{size / 1024:.0f} KB"
+        if size >= 1024 * 1024:
+            return f"{size / 1024 / 1024:.1f} {tr('MB')}"
+        return f"{size / 1024:.0f} {tr('KB')}"
 
     def _update_storage(self, message: str = "") -> None:
         audio = self._size_text(self.app.audio.cache_size())
         other = self._size_text(self.app.other_temp_size())
-        text = f"Audio cache: {audio}   ·   Other temporary files: {other}"
+        text = tr("Audio cache: {audio}   ·   Other temporary files: {other}",
+               audio=audio, other=other)
         self.storage_label.configure(text=f"{message}\n{text}" if message else text)
 
     def _clear_audio_cache(self) -> None:
         files, freed = self.app.clear_audio_cache()
-        self._update_storage(f"Removed {files} file(s), {self._size_text(freed)}.")
+        self._update_storage(
+            tr("Removed {files} file(s), {size}.", files=files, size=self._size_text(freed))
+        )  # fmt: skip
 
     def _clear_other_temp(self) -> None:
         files, freed = self.app.clear_other_temp()
-        self._update_storage(f"Removed {files} item(s), {self._size_text(freed)}.")
+        self._update_storage(
+            tr("Removed {files} item(s), {size}.", files=files, size=self._size_text(freed))
+        )  # fmt: skip
 
     # -- about ----------------------------------------------------------------------
 
     def _build_about(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section("About")
-        app._label(body, f"{display_version()} · {RELEASE_DATE}", font=app.fonts.bold).pack(
-            anchor="w", pady=(int(10 * s), 0)
-        )
-        app._label(body, DESCRIPTION, role="muted", font=app.fonts.small).pack(anchor="w")
-        for title, text, url in (
-            ("Source code", "github.com/RootlessMind/BookScreenshot", REPO_URL),
-            ("Downloads", "Releases on GitHub", RELEASES_URL),
-            ("Report a problem", "Open an issue on GitHub", ISSUES_URL),
-            ("License", LICENSE_NAME, None),
-            ("Copyright", COPYRIGHT.removeprefix("Copyright "), None),
-        ):
-            row = app._frame(body)
-            row.pack(fill="x", pady=(int(10 * s), 0))
-            app._label(row, title, role="muted").pack(side="left")
+        body = self._section(tr("About"))
+        joiner = "\n" if is_rtl() else " · "  # a date after Latin text would split
+        app._label(
+            body, f"{display_version()}{joiner}{_release_date()}", font=app.fonts.bold,
+            justify="left",
+        ).pack(anchor="w", pady=(int(10 * s), 0))  # fmt: skip
+        app._label(body, tr(DESCRIPTION), role="muted", font=app.fonts.small).pack(anchor="w")
+        table = app._frame(body)
+        table.pack(anchor="w")
+        for index, (title, text, url) in enumerate((
+            (tr("Source code"), "github.com/RootlessMind/BookScreenshot", REPO_URL),
+            (tr("Downloads"), tr("Releases on GitHub"), RELEASES_URL),
+            (tr("Report a problem"), tr("Open an issue on GitHub"), ISSUES_URL),
+            (tr("License"), LICENSE_NAME, None),
+            (tr("Copyright"), COPYRIGHT.removeprefix("Copyright "), None),
+        )):  # fmt: skip
+            gap = (int(10 * s), 0)
+            app._label(table, title, role="muted").grid(
+                row=index, column=0, sticky="w", padx=(0, int(32 * s)), pady=gap
+            )
+            cell = app._frame(table)
+            cell.grid(row=index, column=1, sticky="w", pady=gap)
             if url and url.endswith(text):  # the address itself: select it to copy it
-                link = LinkField(row, app, url, text=text, bg="surface", in_row=True)
+                link = LinkField(cell, app, url, text=text, bg="surface", in_row=True)
             elif url:
-                self._copy_link(row, url).pack(side="right", padx=(int(12 * s), 0))
-                link = app._label(row, text, role="accent", font=app.fonts.base)
+                link = app._label(cell, text, role="accent", font=app.fonts.base)
                 link.configure(cursor="hand2")
                 link.bind("<Button-1>", lambda _e, u=url: self.open_link(u))
             else:
-                link = app._label(row, text)
-            link.pack(side="right")
-
-    def _copy_link(self, row: tk.Frame, url: str) -> tk.Label:
-        """A small "Copy link" beside a link whose caption hides the address."""
-        label = self.app._label(row, "Copy link", role="muted", font=self.app.fonts.small)
-        label.configure(cursor="hand2", width=len("Copy link"), anchor="e")
-
-        def copy(_event: tk.Event | None = None) -> None:
-            label.clipboard_clear()
-            label.clipboard_append(url)
-            label.configure(text="Copied")
-            label.after(1500, lambda: label.configure(text="Copy link"))
-
-        label.bind("<Button-1>", copy)
-        return label
+                link = app._label(cell, text)
+            link.pack(side="left")
+            if url and not url.endswith(text):  # a caption that hides the address
+                CopyIcon(cell, app.themer, s, url).pack(side="left", padx=(int(8 * s), 0))
 
     def open_link(self, url: str) -> None:
         """Open a web address in the person's browser."""
@@ -567,7 +591,7 @@ class InstallDialog(tk.Toplevel):
         self._work_function = work
         self._queue: queue.Queue = queue.Queue()
         s = app.scale
-        self.title(title)
+        self.title(tr(title))
         self.transient(parent or app.root)
         self.resizable(False, False)
         self.configure(bg=app.themer.p["bg"])
@@ -576,7 +600,7 @@ class InstallDialog(tk.Toplevel):
         app.themer.track(body, bg="bg")
         body.pack(padx=int(24 * s), pady=int(20 * s))
         self.status = app._label(
-            body, "Starting…", bg="bg", justify="left", wraplength=int(440 * s)
+            body, tr("Starting…"), bg="bg", justify="left", wraplength=int(440 * s)
         )  # fmt: skip
         self.status.pack(anchor="w")
         self.bar = ttk.Progressbar(
@@ -585,7 +609,7 @@ class InstallDialog(tk.Toplevel):
         )  # fmt: skip
         self.bar.pack(pady=(int(14 * s), 0))
         self.close_button = PillButton(
-            body, app.themer, s, "Close", self.destroy, kind="primary", font=app.fonts.bold,
+            body, app.themer, s, tr("Close"), self.destroy, kind="primary", font=app.fonts.bold,
             parent_bg="bg", min_width=96,
         )  # fmt: skip
         self.protocol("WM_DELETE_WINDOW", self._close_if_finished)
@@ -613,7 +637,7 @@ class InstallDialog(tk.Toplevel):
                 result = installer.install_optional_audio(self.app.audio.support, report)
         except Exception as exc:  # defensive: the installer already catches its own errors
             LOGGER.exception("Audio support installation crashed")
-            result = installer.InstallResult(False, f"Installation failed: {exc}")
+            result = installer.InstallResult(False, tr("Installation failed: {error}", error=exc))
         self._queue.put(("done", result))
 
     def _poll(self) -> None:

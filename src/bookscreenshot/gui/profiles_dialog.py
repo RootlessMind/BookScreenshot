@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from typing import TYPE_CHECKING
 
+from ..i18n import mirror, shown_name, tr
 from .inputs import profile_key
 from .widgets import PillButton, ScrollFrame, Switch, bring_to_front, set_dark_titlebar
 
@@ -27,13 +28,15 @@ class ProfilesDialog(tk.Toplevel):
         x = app.root.winfo_rootx() + max(0, (app.root.winfo_width() - width) // 2)
         self.geometry(f"{width}x{height}+{x}+{max(0, app.root.winfo_rooty() + int(30 * s))}")
 
-        app._label(self, "Manage profiles", bg="bg", font=app.fonts.heading).pack(
+        app._label(self, tr("Manage profiles"), bg="bg", font=app.fonts.heading).pack(
             anchor="w", padx=int(24 * s), pady=(int(18 * s), 0)
         )
         app._label(
             self,
-            "Turn a profile off to hide it from the list. Delete removes it: a custom profile is "
-            "gone for good, a default profile can be brought back with the button below.",
+            tr(
+                'Turn a profile off to hide it from the list. Delete removes '
+                'it: a custom profile is '
+            "gone for good, a default profile can be brought back with the button below."),
             role="muted", bg="bg", font=app.fonts.small, justify="left",
             wraplength=int(520 * s),
         ).pack(anchor="w", padx=int(24 * s), pady=(int(4 * s), int(10 * s)))
@@ -54,10 +57,10 @@ class ProfilesDialog(tk.Toplevel):
         entries = app.all_entries()
         if not entries:
             app._label(
-                self.scroller.inner, "No profiles for this display.", role="muted", bg="bg"
+                self.scroller.inner, tr("No profiles for this display."), role="muted", bg="bg"
             ).pack(anchor="w", pady=int(20 * s))
         for kind, profile in entries:
-            name = str(profile.get("name", "Unnamed"))
+            name = str(profile.get("name", tr("Unnamed")))
             key = profile_key(kind, name)
             row = app._frame(self.scroller.inner, bg="bg")
             row.pack(fill="x", pady=(0, int(8 * s)), padx=(0, int(10 * s)))
@@ -65,25 +68,30 @@ class ProfilesDialog(tk.Toplevel):
                 row, app.themer, s, key not in app.hidden_profiles,
                 lambda value, k=key: self._set_visible(k, value), parent_bg="bg",
             ).pack(side="left", padx=(0, int(12 * s)))
-            text = f"{name}   ·   custom" if kind == "custom" else name
+            text = shown_name(name)
+            if kind == "custom":
+                text = f"{text}   ·   {tr('custom')}"
             app._label(row, text, bg="bg", font=app.fonts.base).pack(side="left")
             PillButton(
-                row, app.themer, s, "Delete",
+                row, app.themer, s, tr("Delete"),
                 lambda k=kind, p=profile: self._delete(k, p),
                 font=app.fonts.base, height=30, parent_bg="bg",
             ).pack(side="right")
         count = len(app.removed_profiles)
         restore = PillButton(
             self.footer, app.themer, s,
-            f"Restore deleted defaults ({count})" if count else "Restore deleted defaults",
+            tr(
+                'Restore deleted defaults ({count})'
+            , count=count) if count else tr("Restore deleted defaults"),
             self._restore, font=app.fonts.base, height=34, parent_bg="bg",
         )
         restore.pack(side="left")
         restore.set_enabled(bool(count))
         PillButton(
-            self.footer, app.themer, s, "Done", self.destroy, kind="primary",
+            self.footer, app.themer, s, tr("Done"), self.destroy, kind="primary",
             font=app.fonts.bold, height=34, min_width=84, parent_bg="bg",
         ).pack(side="right")
+        mirror(self)
 
     def _set_visible(self, key: str, visible: bool) -> None:
         self.app.set_profile_hidden(key, not visible)

@@ -6,6 +6,7 @@ import tkinter as tk
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ..i18n import mirror, tr
 from .widgets import PillButton, bring_to_front, set_dark_titlebar
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -28,7 +29,7 @@ class RotateConfirm(tk.Toplevel):
         self._on_result = on_result
         self._answered = False
         s = app.scale
-        self.title("Rotate display")
+        self.title(tr("Rotate display"))
         self.resizable(False, False)
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
@@ -36,11 +37,11 @@ class RotateConfirm(tk.Toplevel):
         app.themer.track(body, bg="bg")
         body.pack(fill="both", expand=True, padx=int(26 * s), pady=int(22 * s))
         wrap = int(380 * s)
-        app._label(body, "Keep this orientation?", bg="bg", font=app.fonts.heading).pack(
+        app._label(body, tr("Keep this orientation?"), bg="bg", font=app.fonts.heading).pack(
             anchor="w"
         )
         app._label(
-            body, f"The display is now {now}.", bg="bg", justify="left", wraplength=wrap
+            body, tr('The display is now {now}.', now=now), bg="bg", justify="left", wraplength=wrap
         ).pack(anchor="w", pady=(int(8 * s), 0))  # fmt: skip
         self.countdown = app._label(body, "", bg="bg", justify="left", wraplength=wrap)
         self.countdown.pack(anchor="w", pady=(int(4 * s), 0))
@@ -48,11 +49,11 @@ class RotateConfirm(tk.Toplevel):
         app.themer.track(row, bg="bg")
         row.pack(fill="x", pady=(int(20 * s), 0))
         PillButton(
-            row, app.themer, s, "Keep", lambda: self._answer(KEEP), font=app.fonts.base,
+            row, app.themer, s, tr("Keep"), lambda: self._answer(KEEP), font=app.fonts.base,
             parent_bg="bg", min_width=90,
         ).pack(side="right", padx=(int(8 * s), 0))  # fmt: skip
         self.revert_button = PillButton(
-            row, app.themer, s, "Go back", lambda: self._answer(REVERT), kind="primary",
+            row, app.themer, s, tr("Go back"), lambda: self._answer(REVERT), kind="primary",
             font=app.fonts.base, parent_bg="bg", min_width=90,
         )  # fmt: skip
         self.revert_button.pack(side="right")
@@ -61,6 +62,7 @@ class RotateConfirm(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self._answer(REVERT))
         self.attributes("-topmost", True)  # it must never end up behind another window
         self._show_remaining()
+        mirror(self)
         self.center()
         set_dark_titlebar(self, app.is_dark)
         bring_to_front(self)
@@ -81,9 +83,12 @@ class RotateConfirm(tk.Toplevel):
         self.geometry(f"+{x}+{y}")
 
     def _show_remaining(self) -> None:
-        unit = "second" if self.remaining == 1 else "seconds"
+        unit = tr("second" if self.remaining == 1 else "seconds")
         self.countdown.configure(
-            text=f"Going back to {self.before} in {self.remaining} {unit} unless you keep it."
+            text=tr(
+                'Going back to {before} in {remaining} {unit} unless you '
+                'keep it.'
+            , before=self.before, remaining=self.remaining, unit=unit)
         )
 
     def _tick(self) -> None:
