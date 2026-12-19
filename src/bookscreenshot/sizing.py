@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .i18n import tr
+
 KB = 1024
 MB = 1024 * KB
 GB = 1024 * MB
@@ -194,10 +196,11 @@ def check_single(size: int, folder: str | Path) -> list[Shortfall]:
 def format_size(count: float) -> str:
     """"850 KB", "1.2 MB", "3.4 GB"."""
     if count >= GB:
-        return f"{count / GB:.1f} GB"
+        return f"{count / GB:.1f} {tr('GB')}"
     if count >= MB:
-        return f"{count / MB:.1f} MB" if count < 100 * MB else f"{count / MB:.0f} MB"
-    return f"{max(1, round(count / KB))} KB"
+        number = f"{count / MB:.1f}" if count < 100 * MB else f"{count / MB:.0f}"
+        return f"{number} {tr('MB')}"
+    return f"{max(1, round(count / KB))} {tr('KB')}"
 
 
 def drive_label(folder: str | Path) -> str:
@@ -210,8 +213,15 @@ def shortfall_text(problems: Sequence[Shortfall]) -> str:
     lines = []
     for item in problems:
         lines.append(
-            f"{drive_label(item.folder) or 'The drive'}  needs about {format_size(item.needed)}, "
-            f"but only {format_size(item.free)} is free.\n({item.folder})"
+            tr(
+                '{drive} needs about {needed}, but only {free} is '
+                'free.\n({folder})'
+            , drive=drive_label(
+                item.folder
+            ) or tr(
+                'The drive'
+            ), needed=format_size(item.needed),
+            free=format_size(item.free), folder=item.folder)  # fmt: skip
         )
     return "\n\n".join(lines)
 
@@ -221,31 +231,37 @@ def _free_text(folder: str | Path) -> str:
     if free is None:
         return ""
     drive = drive_label(folder)
-    return f"{format_size(free)} free" + (f" on {drive}" if drive else "")
+    text = tr("{size} free", size=format_size(free))
+    return text + (" " + tr("on {drive}", drive=drive) if drive else "")
 
 
 def capture_summary(
     estimate: CaptureEstimate, images_folder: str | Path, pdf_folder: str | Path | None = None
 ) -> tuple[str, bool]:  # fmt: skip
     """The one-line size estimate for the Capture tab and whether the drive looks too full."""
-    parts = [f"pictures {format_size(estimate.images)}"]
+    parts = [tr("pictures {size}", size=format_size(estimate.images))]
     if estimate.pdf:
         parts.append(f"PDF {format_size(estimate.pdf)}")
-    text = "Estimated size:  " + ", ".join(parts)
+    text = tr("Estimated size:") + "  " + tr(", ").join(parts)
     space = _free_text(images_folder)
     if estimate.pdf and pdf_folder and not same_drive(images_folder, pdf_folder):
         pdf_space = _free_text(pdf_folder)
-        space = "  ·  ".join(part for part in (space, f"PDF drive: {pdf_space}") if part)
+        space = "  ·  ".join(
+            part for part in (space, tr("PDF drive: {space}", space=pdf_space)) if part
+        )  # fmt: skip
     if space:
         text += "  ·  " + space
     low = bool(check_space(estimate, images_folder, pdf_folder))
-    return (f"Not enough free space.  {text}" if low else text), low
+    return (tr("Not enough free space.") + "  " + text if low else text), low
 
 
 def picture_summary(
-    fmt: str, quality: int, pixels: int, folder: str | Path, label: str = "A full-screen picture"
+    fmt: str, quality: int, pixels: int, folder: str | Path, label: str = ""
 ) -> str:
     """One line for the Screenshot tab: how big a picture is and how much room is left."""
-    text = f"{label} is about {format_size(page_bytes(fmt, quality, pixels))}"
+    text = tr(
+        "{what} is about {size}", what=label or tr("A full-screen picture"),
+        size=format_size(page_bytes(fmt, quality, pixels)),
+    )
     space = _free_text(folder)
     return text + (f"  ·  {space}" if space else "")

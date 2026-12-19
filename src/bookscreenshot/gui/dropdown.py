@@ -12,8 +12,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from tkinter import ttk
 
+from ..i18n import is_rtl, side
+from .rtl_draw import canvas_text, measure
 from .theme import readable_on
-from .widgets import Fonts, Themer
+from .widgets import Fonts, Themer, round_rect_points
 
 ITEM, SEPARATOR, ACTION = "item", "separator", "action"
 
@@ -30,6 +32,7 @@ class Dropdown(tk.Canvas):
     ROW_HEIGHT = 30
     SEPARATOR_HEIGHT = 12
     MAX_HEIGHT = 440
+    MIN_LIST_WIDTH = 200
 
     def __init__(
         self,
@@ -100,11 +103,12 @@ class Dropdown(tk.Canvas):
         )  # fmt: skip
         if self.selected is not None and 0 <= self.selected < len(self.rows):
             row = self.rows[self.selected]
-            self.create_text(
-                int(12 * s), height // 2, text=row.text, anchor="w", font=self.fonts.base,
+            canvas_text(
+                self, width - int(34 * s) if is_rtl() else int(12 * s), height // 2, text=row.text,
+                anchor=side("w"), font=self.fonts.base,
                 fill=self._row_color(row, p["field"]),
             )  # fmt: skip
-        cx, cy, size = width - int(18 * s), height // 2, int(4 * s)
+        cx, cy, size = int(18 * s) if is_rtl() else width - int(18 * s), height // 2, int(4 * s)
         self.create_line(
             cx - size, cy - size // 2, cx, cy + size // 2, cx + size, cy - size // 2,
             fill=p["muted"], width=max(1, int(1.5 * s)),
@@ -149,7 +153,7 @@ class Dropdown(tk.Canvas):
             total += height
         self._row_tops = tops
         x, y = self.winfo_rootx(), self.winfo_rooty() + self.winfo_height() - 1
-        width = max(self.winfo_width(), int(200 * s))
+        width = max(self.winfo_width(), int(self.MIN_LIST_WIDTH * s))
         room_below = self.winfo_screenheight() - y - int(16 * s)
         room_above = self.winfo_rooty() - int(16 * s)
         limit = int(self.MAX_HEIGHT * s)
@@ -217,8 +221,9 @@ class Dropdown(tk.Canvas):
                 continue
             bottom = top + int(self.ROW_HEIGHT * s)
             rect = canvas.create_rectangle(0, top, width, bottom, outline="", fill=p["surface"])
-            text = canvas.create_text(
-                int(12 * s), (top + bottom) // 2, text=row.text, anchor="w",
+            text = canvas_text(
+                canvas, width - int(12 * s) if is_rtl() else int(12 * s), (top + bottom) // 2,
+                text=row.text, anchor=side("w"),
                 font=self.fonts.bold if index == self.selected else self.fonts.base,
                 fill=self._row_color(row, p["surface"]),
             )  # fmt: skip
@@ -258,8 +263,9 @@ class Dropdown(tk.Canvas):
     def _on_motion(self, event: tk.Event) -> None:
         self._set_hover(self._row_at(event.y))
 
-    def _on_row_click(self, event: tk.Event) -> None:
+    def _on_row_click(self, event: tk.Event) -> str:
         self._pick(self._row_at(event.y))
+        return "break"  # the list may be gone now: its window must not handle this click too
 
     def _on_wheel(self, event: tk.Event) -> None:
         if self._list is None:
@@ -338,3 +344,73 @@ class Dropdown(tk.Canvas):
                 pass
             self.focus_set()
             self._draw()
+
+
+class LanguageMenu(Dropdown):
+    """The language button in the header: a globe, the current language and the list."""
+
+    HEIGHT = 32
+    MIN_LIST_WIDTH = 0  # the names are short: the list is as wide as the button
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        themer: Themer,
+        scale: float,
+        fonts: Fonts,
+        languages: list[tuple[str, str]],
+        current: str,
+        on_pick: Callable[[str], None],
+    ):
+        codes = [code for code, _name in languages]
+
+        def picked(index: int) -> None:
+            if codes[index] != current:
+                on_pick(codes[index])
+
+        super().__init__(parent, themer, scale, fonts, picked)
+        longest = max(measure(parent, name, fonts.bold) for _code, name in languages)
+        self.configure(width=longest + int(68 * scale), bg=themer.p["bg"])
+        self._hovering = False
+        self.bind("<Enter>", lambda _e: self._set_hovering(True))
+        self.bind("<Leave>", lambda _e: self._set_hovering(False))
+        self.set_rows([DropdownRow(ITEM, name) for _code, name in languages], codes.index(current))
+
+    def retheme(self) -> None:
+        super().retheme()
+        self.configure(bg=self.themer.p["bg"])
+
+    def _set_hovering(self, value: bool) -> None:
+        self._hovering = value
+        self._draw()
+
+    def _draw(self) -> None:
+        self.delete("all")
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 4 or height < 4 or self.selected is None:
+            return
+        p, s = self.themer.p, self.scale
+        active = self._popup is not None or self.focus_get() is self
+        fill = p["soft_hover" if getattr(self, "_hovering", False) else "soft"]
+        self.create_polygon(
+            round_rect_points(1, 1, width - 1, height - 1, int(9 * s)), smooth=True, fill=fill,
+            outline=p["accent"] if active else fill,
+        )  # fmt: skip
+
+        def place(x: float) -> float:  # measured from the side the language starts on
+            return width - x if is_rtl() else x
+
+        line = max(1, round(1.3 * s))
+        cx, cy, r = place(int(18 * s)), height // 2, 7.5 * s
+        for half in (r, 0.45 * r):  # the globe and its meridians
+            self.create_oval(cx - half, cy - r, cx + half, cy + r, outline=p["text"], width=line)
+        self.create_line(cx - r, cy, cx + r, cy, fill=p["text"], width=line)
+        canvas_text(
+            self, place(int(32 * s)), cy, text=self.rows[self.selected].text, anchor=side("w"),
+            font=self.fonts.small, fill=p["text"],
+        )  # fmt: skip
+        ax, size = place(width - int(15 * s)), int(4 * s)
+        self.create_line(
+            ax - size, cy - size // 2, ax, cy + size // 2, ax + size, cy - size // 2,
+            fill=p["muted"], width=max(1, int(1.5 * s)),
+        )  # fmt: skip

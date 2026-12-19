@@ -3,7 +3,7 @@ r"""Build the program folder and zip it for GitHub.
     py tools\make_release.py              build with PyInstaller, then zip
     py tools\make_release.py --no-build   zip an existing build
 
-The zip is named after the version (BookScreenshot-1.0.0-rc1.zip) and holds ONE folder of the
+The zip is named after the version (BookScreenshot-1.0.0.zip) and holds ONE folder of the
 same name with the program inside, so unzipping never spreads files over the current folder.
 Files the program makes while it runs (settings, logs, captures...) are left out.
 """

@@ -53,9 +53,18 @@ def handle_points(rect: Rect) -> dict[str, tuple[float, float]]:
 
 
 def hit_test(rect: Rect, x: float, y: float, radius: float) -> str | None:
-    """"nw".."w" for a handle near the point, "move" inside the rectangle, else None."""
+    """"nw".."w" for a handle or an edge near the point, "move" inside, else None.
+
+    The handles come first; the rest of each edge can be grabbed too, within `radius`.
+    """
     for name, (hx, hy) in handle_points(rect).items():
         if abs(x - hx) <= radius and abs(y - hy) <= radius:
+            return name
+    left, top, right, bottom = rect
+    if left - radius <= x <= right + radius and top - radius <= y <= bottom + radius:
+        near = {"n": abs(y - top), "s": abs(y - bottom), "w": abs(x - left), "e": abs(x - right)}
+        name, distance = min(near.items(), key=lambda item: item[1])
+        if distance <= radius:
             return name
     if rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
         return "move"

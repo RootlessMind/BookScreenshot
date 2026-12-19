@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageTk
 
+from ..i18n import mirror, tr
 from ..screenshots import cropmath, output
 from .dialogs import Dialog
 from .editor_help import EditorHelp
@@ -57,13 +58,13 @@ class AfterShotDialog(tk.Toplevel):
         super().__init__(app.root)
         self.app, self.image, self.controller, self._on_closed = app, image, controller, on_closed
         s = app.scale
-        self.title("Screenshot taken")
+        self.title(tr("Screenshot taken"))
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
         self.resizable(False, False)
         body = app._frame(self, bg="bg")
         body.pack(padx=int(22 * s), pady=int(18 * s))
-        app._label(body, "Screenshot taken", bg="bg", font=app.fonts.heading).pack(anchor="w")
+        app._label(body, tr("Screenshot taken"), bg="bg", font=app.fonts.heading).pack(anchor="w")
         app._label(
             body, f"{image.width} × {image.height} px", role="muted", bg="bg",
             font=app.fonts.small,
@@ -80,9 +81,9 @@ class AfterShotDialog(tk.Toplevel):
         row = app._frame(body, bg="bg")
         row.pack(fill="x", pady=(int(10 * s), 0))
         for text, command, kind in (
-            ("Discard", self.close, "secondary"), ("Edit…", self._edit, "secondary"),
-            ("Copy", self._copy, "secondary"), ("Save as…", self._save_as, "secondary"),
-            ("Save", self._save, "primary"),
+            (tr("Discard"), self.close, "secondary"), (tr("Edit…"), self._edit, "secondary"),
+            (tr("Copy"), self._copy, "secondary"), (tr("Save as…"), self._save_as, "secondary"),
+            (tr("Save"), self._save, "primary"),
         ):  # fmt: skip
             PillButton(
                 row, app.themer, s, text, command, kind=kind, font=app.fonts.base,
@@ -94,6 +95,7 @@ class AfterShotDialog(tk.Toplevel):
         _center(self, self.winfo_reqwidth(), self.winfo_reqheight())
         set_dark_titlebar(self, app.is_dark)
         bring_to_front(self)
+        mirror(self)
 
     def _say(self, text: str) -> None:
         self.status.configure(text=text)
@@ -178,7 +180,7 @@ class ScreenshotEditor(tk.Toplevel):
         super().__init__(app.root)
         self.app, self.image, self.controller, self._on_closed = app, image, controller, on_closed
         s = app.scale
-        self.title("Edit screenshot")
+        self.title(tr("Edit screenshot"))
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
         whole = (0.0, 0.0, float(image.width), float(image.height))
@@ -226,6 +228,7 @@ class ScreenshotEditor(tk.Toplevel):
         set_dark_titlebar(self, app.is_dark)
         bring_to_front(self)
         self.after(50, self._layout)
+        mirror(self)
 
     @property
     def rules(self) -> list:
@@ -254,18 +257,18 @@ class ScreenshotEditor(tk.Toplevel):
             tools, app.themer, s, self.marks_on, self._on_marks, parent_bg="bg"
         )
         self.marks_switch.pack(side="left")
-        app._label(tools, "Add my watermarks", bg="bg", font=app.fonts.base).pack(
+        app._label(tools, tr("Add my watermarks"), bg="bg", font=app.fonts.base).pack(
             side="left", padx=(int(8 * s), int(18 * s))
         )
         PillButton(
-            tools, app.themer, s, "Reset crop", self._reset, font=app.fonts.base, height=32,
+            tools, app.themer, s, tr("Reset crop"), self._reset, font=app.fonts.base, height=32,
             parent_bg="bg",
         ).pack(side="left")  # fmt: skip
         self.size_label = app._label(tools, "", role="muted", bg="bg", font=app.fonts.small)
         self.size_label.pack(side="left", padx=(int(14 * s), 0))
         # zoom, from the right: Fit, 100 %, +, the percentage, -
         for text, command, width in (
-            ("Fit", self.zoom_fit, 44), ("100%", self.zoom_actual, 56),
+            (tr("Fit"), self.zoom_fit, 44), ("100%", self.zoom_actual, 56),
             ("+", lambda: self.zoom_by(ZOOM_STEP), 34),
         ):  # fmt: skip
             PillButton(
@@ -284,15 +287,15 @@ class ScreenshotEditor(tk.Toplevel):
         actions = app._frame(right, bg="bg")
         actions.grid(row=3, column=0, sticky="ew", pady=(int(8 * s), 0))
         for text, command, kind in (
-            ("Done", self.done, "secondary"), ("Copy", self._copy, "secondary"),
-            ("Save as…", self._save_as, "secondary"), ("Save", self._save, "primary"),
+            (tr("Done"), self.done, "secondary"), (tr("Copy"), self._copy, "secondary"),
+            (tr("Save as…"), self._save_as, "secondary"), (tr("Save"), self._save, "primary"),
         ):  # fmt: skip
             PillButton(
                 actions, app.themer, s, text, command, kind=kind, font=app.fonts.base,
                 height=34, parent_bg="bg",
             ).pack(side="right", padx=(int(6 * s), 0))  # fmt: skip
         PillButton(
-            actions, app.themer, s, "Help", self.show_help, font=app.fonts.base, height=34,
+            actions, app.themer, s, tr("Help"), self.show_help, font=app.fonts.base, height=34,
             parent_bg="bg",
         ).pack(side="left")  # fmt: skip
         self.status = app._label(actions, "", role="muted", bg="bg", font=app.fonts.small)

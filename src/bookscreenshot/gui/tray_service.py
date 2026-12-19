@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ..i18n import tr
 from ..screenshots.modes import MODE_ORDER, MODE_TITLES
 from ..tray import Tray, create_tray
 from .widgets import bring_to_front
@@ -21,9 +22,9 @@ PREF = "tray_minimize"
 
 def tray_menu() -> list:
     """The icon's right-click menu."""
-    shots = [(f"shot_{mode.value}", MODE_TITLES[mode]) for mode in MODE_ORDER]
-    return [("show", "Show BookScreenshot"), None, (None, "Take a screenshot", shots), None,
-            ("quit", "Quit")]  # fmt: skip
+    shots = [(f"shot_{mode.value}", tr(MODE_TITLES[mode])) for mode in MODE_ORDER]
+    return [("show", tr("Show BookScreenshot")), None, (None, tr("Take a screenshot"), shots), None,
+            ("quit", tr("Quit"))]  # fmt: skip
 
 
 class TrayService:

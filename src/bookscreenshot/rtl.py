@@ -127,6 +127,33 @@ def _kind(char: str) -> str:
     return "O"  # neutral / separator / mark (marks follow their base)
 
 
+def _face_brackets(chars: list[str], kinds: list[str], base_dir: str) -> None:
+    """Give both halves of a bracket pair the same direction (Unicode bidi rule N0)."""
+    opened: list[int] = []
+    pairs: list[tuple[int, int]] = []
+    for i, char in enumerate(chars):
+        if char in "([{":
+            opened.append(i)
+        elif char in ")]}":
+            partner = "([{"[")]}".index(char)]
+            for k in range(len(opened) - 1, -1, -1):
+                if chars[opened[k]] == partner:
+                    pairs.append((opened[k], i))
+                    del opened[k:]
+                    break
+    facing = {"R": "R", "N": "R", "L": "L"}
+    for start, end in sorted(pairs):
+        inside = {facing[k] for k in kinds[start + 1 : end] if k in facing}
+        if not inside:
+            continue
+        if base_dir in inside:
+            direction = base_dir
+        else:  # only the other direction inside: follow what comes before the pair
+            before = (facing[k] for k in reversed(kinds[:start]) if k in facing)
+            direction = next(before, base_dir)
+        kinds[start] = kinds[end] = direction
+
+
 def _levels(chars: list[str], base: int) -> list[int]:
     """Embedding level of every character (0 = left-to-right, 1 = right-to-left, 2 = number
     or Latin text inside a right-to-left line)."""
@@ -135,6 +162,13 @@ def _levels(chars: list[str], base: int) -> list[int]:
         if kinds[i] == "O" and chars[i] in _NUMBER_JOINERS and kinds[i - 1] == "N" == kinds[i + 1]:
             kinds[i] = "N"
     base_dir = "R" if base else "L"
+    last = base_dir  # digits that follow Latin text belong to it ("v1.0.0 RC1")
+    for i, kind in enumerate(kinds):
+        if kind in ("R", "L"):
+            last = kind
+        elif kind == "N" and last == "L":
+            kinds[i] = "L"
+    _face_brackets(chars, kinds, base_dir)
     # numbers behave like right-to-left text when neutrals decide which way to face
     flow = ["R" if k in ("R", "N") else "L" if k == "L" else "" for k in kinds]
     levels = [0] * len(chars)
@@ -197,7 +231,7 @@ class Cell:
     level: int  # 0 = left-to-right, odd = right-to-left
 
 
-def layout_line(line: str) -> tuple[list[Cell], int]:
+def layout_line(line: str, force_rtl: bool = False) -> tuple[list[Cell], int]:
     """The cells of one line in display order (left to right) and the line's base direction
     (1 = right-to-left). `to_visual` draws exactly these glyphs, so what an editor shows and
     what is drawn on the picture cannot differ."""
@@ -228,7 +262,7 @@ def layout_line(line: str) -> tuple[list[Cell], int]:
     first = next(
         (_kind(c[0][0]) for c in clusters if c[0] and _kind(c[0][0]) in ("L", "R")), "L"
     )
-    base = 1 if (right_to_left and first == "R") else 0
+    base = 1 if (right_to_left and (force_rtl or first == "R")) else 0
     levels = [0] * len(clusters)
     if right_to_left:
         real = [k for k, c in enumerate(clusters) if c[0]]

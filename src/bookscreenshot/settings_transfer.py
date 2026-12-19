@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .i18n import language, tr
+
 MARKER = "BookScreenshot settings"
 FORMAT = 1  # raised when the layout of this file changes
 SECTIONS = ("settings", "custom_profiles", "shortcuts")
@@ -47,18 +49,18 @@ def read_import(path: str | Path) -> tuple[dict[str, Any] | None, str]:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return None, "That file could not be found."
+        return None, tr("That file could not be found.")
     except (OSError, UnicodeDecodeError):
-        return None, "That file could not be read."
+        return None, tr("That file could not be read.")
     except json.JSONDecodeError:
-        return None, "That file is not a settings file: it is not valid JSON."
+        return None, tr("That file is not a settings file: it is not valid JSON.")
     if not isinstance(raw, dict) or raw.get("marker") != MARKER:
-        return None, "That file is not a BookScreenshot settings file."
+        return None, tr("That file is not a BookScreenshot settings file.")
     version = raw.get("format")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-        return None, "That settings file has no readable version."
+        return None, tr("That settings file has no readable version.")
     if version > FORMAT:
-        return None, "That settings file was made by a newer version of BookScreenshot."
+        return None, tr("That settings file was made by a newer version of BookScreenshot.")
     usable: dict[str, Any] = {"program": str(raw.get("program", "")), "format": version}
     if isinstance(raw.get("settings"), dict):
         usable["settings"] = raw["settings"]
@@ -67,7 +69,7 @@ def read_import(path: str | Path) -> tuple[dict[str, Any] | None, str]:
     if isinstance(raw.get("custom_profiles"), list):
         usable["custom_profiles"] = [p for p in raw["custom_profiles"] if isinstance(p, dict)]
     if not any(name in usable for name in SECTIONS):
-        return None, "That settings file contains no settings."
+        return None, tr("That settings file contains no settings.")
     return usable, ""
 
 
@@ -75,12 +77,13 @@ def describe(data: dict[str, Any]) -> list[str]:
     """What an import would replace, in words."""
     lines = []
     if "settings" in data:
-        lines.append("settings")
+        lines.append(tr("settings"))
     if "custom_profiles" in data:
         count = len(data["custom_profiles"])
-        lines.append(f"{count} custom profile{'s' if count != 1 else ''}")
+        custom = f"{count} custom profile{'s' if count != 1 else ''}"
+        lines.append(tr("{count} custom profile(s)", count=count) if language() != "en" else custom)
     if "shortcuts" in data:
-        lines.append("shortcuts")
+        lines.append(tr("shortcuts"))
     return lines
 
 

@@ -4,6 +4,7 @@ A font draws a mark relative to its own origin and expects the program to move i
 letter; without a full shaping engine the mark lands beside the letter, usually on its
 neighbor. Here every mark is centered over the letter it belongs to instead, and kept a clear
 gap above (or, for kasra, below) the letter and its dots, whatever the font was built for.
+On a lam-alef ligature the mark belongs to the alef, the left part of that one glyph.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 LINE_SPACING = 4  # the gap between lines (Pillow's default for multi-line text)
 MARK_GAP = 0.08  # the clear space between a letter and its mark, as a part of the font size
+ALEF_SIDE = 0.15  # on a lam-alef ligature: where the alef is, from the left edge of its ink
+LAM_ALEF = frozenset(chr(c) for c in range(0xFEF5, 0xFEFD))  # the ligature glyphs (all forms)
 SHADDA = "\u0651"
 BELOW = frozenset("\u064d\u0650\u0655\u0656\u065c\u065f")  # kasratan, kasra, hamza below…
 ABOVE = frozenset(chr(c) for c in (*range(0x064B, 0x065F), 0x0670)) - BELOW
@@ -27,22 +30,33 @@ def has_marks(text: str) -> bool:
     return any(is_mark(char) for char in text)
 
 
-def _ink_center(font: ImageFont.FreeTypeFont, char: str) -> float | None:
-    """The horizontal middle of what a character really draws (not of its advance width, which
-    is what `getbbox` reports)."""
+def _ink_span(font: ImageFont.FreeTypeFont, char: str) -> tuple[float, float] | None:
+    """The left and right edge of what a character really draws (not of its advance width,
+    which is what `getbbox` reports)."""
     mask, (offset_x, _offset_y) = font.getmask2(char, mode="L")
     box = mask.getbbox()
     if box is None:
         return None
-    return offset_x + (box[0] + box[2]) / 2
+    return offset_x + box[0], offset_x + box[2]
+
+
+def _ink_center(font: ImageFont.FreeTypeFont, char: str) -> float | None:
+    """The horizontal middle of what a character really draws."""
+    span = _ink_span(font, char)
+    return None if span is None else (span[0] + span[1]) / 2
 
 
 def mark_x(font: ImageFont.FreeTypeFont, pen: float, base: str, mark: str) -> float:
-    """Where to draw `mark` (its origin) so it sits in the middle of `base` drawn at `pen`."""
-    base_center = _ink_center(font, base)
+    """Where to draw `mark` (its origin) so it sits in the middle of `base` drawn at `pen`; on a
+    lam-alef ligature, over its alef."""
+    span = _ink_span(font, base)
     mark_center = _ink_center(font, mark)
-    if base_center is None:
+    if span is None:
         base_center = font.getlength(base) / 2
+    elif base in LAM_ALEF:
+        base_center = span[0] + (span[1] - span[0]) * ALEF_SIDE
+    else:
+        base_center = (span[0] + span[1]) / 2
     if mark_center is None:
         return pen
     return pen + base_center - mark_center

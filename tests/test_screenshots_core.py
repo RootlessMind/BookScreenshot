@@ -136,6 +136,14 @@ def test_cropmath_hit_testing_and_conversion():
     assert cropmath.hit_test(rect, 300, 175, 8) == "e"
     assert cropmath.hit_test(rect, 200, 175, 8) == "move"
     assert cropmath.hit_test(rect, 500, 500, 8) is None
+    # any place along an edge can be grabbed, not only the handles
+    assert cropmath.hit_test(rect, 140, 103, 8) == "n"
+    assert cropmath.hit_test(rect, 260, 247, 8) == "s"
+    assert cropmath.hit_test(rect, 96, 130, 8) == "w"
+    assert cropmath.hit_test(rect, 305, 220, 8) == "e"
+    assert cropmath.hit_test(rect, 140, 120, 8) == "move"  # further in than the edge reaches
+    assert cropmath.hit_test(rect, 140, 90, 8) is None
+    assert cropmath.hit_test((0, 0, 100, 4), 50, 2, 8) in ("n", "s")  # a thin crop stays grabbable
     assert cropmath.normalized(30, 40, 10, 5) == (10, 5, 30, 40)
     assert set(cropmath.handle_points(rect)) == set(cropmath.HANDLES)
 

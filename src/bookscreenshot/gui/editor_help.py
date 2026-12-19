@@ -6,6 +6,8 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from ..i18n import is_rtl, mirror, tr
+from .rtl_draw import render
 from .widgets import PillButton, bring_to_front, set_dark_titlebar
 
 SECTIONS = (
@@ -53,7 +55,7 @@ class EditorHelp(tk.Toplevel):
     def __init__(self, app, owner: tk.Toplevel):
         super().__init__(owner)
         s = app.scale
-        self.title("Editor help")
+        self.title(tr("Editor help"))
         self.transient(owner)
         app.themer.track(self, bg="bg")
         body = tk.Frame(self)
@@ -63,27 +65,42 @@ class EditorHelp(tk.Toplevel):
         app.themer.track(row, bg="bg")
         row.pack(side="bottom", fill="x", pady=(int(10 * s), 0))
         PillButton(
-            row, app.themer, s, "Close", self.destroy, kind="primary", font=app.fonts.base,
+            row, app.themer, s, tr("Close"), self.destroy, kind="primary", font=app.fonts.base,
             parent_bg="bg", min_width=90,
         ).pack(side="right")  # fmt: skip
-        self.box = tk.Text(
-            body, wrap="word", relief="flat", bd=0, highlightthickness=0, font=app.fonts.base,
-            padx=int(14 * s), pady=int(6 * s), cursor="arrow", width=1, height=1,
-        )  # fmt: skip
-        app.themer.track(self.box, bg="field", fg="text")
+        if is_rtl():  # a text box cannot show right-to-left text, so the help is drawn
+            self.box = tk.Canvas(body, highlightthickness=0, width=1, height=1)
+            app.themer.track(self.box, bg="field")
+            text = "\n".join(
+                line
+                for heading, lines in SECTIONS
+                for line in ("", f"« {tr(heading)} »", *(f"• {tr(item)}" for item in lines))
+            )  # fmt: skip
+            self.box.bind("<Configure>", lambda e: self._draw(app, text, e.width))
+            self.box.bind(
+                "<MouseWheel>",
+                lambda e: self.box.yview_scroll(-3 if e.delta > 0 else 3, "units"),
+            )  # fmt: skip
+        else:
+            self.box = tk.Text(
+                body, wrap="word", relief="flat", bd=0, highlightthickness=0, font=app.fonts.base,
+                padx=int(14 * s), pady=int(6 * s), cursor="arrow", width=1, height=1,
+            )  # fmt: skip
+            app.themer.track(self.box, bg="field", fg="text")
         scroll = ttk.Scrollbar(
             body, orient="vertical", command=self.box.yview, style="Thin.Vertical.TScrollbar"
         )
         self.box.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.box.pack(side="left", fill="both", expand=True)
-        self.box.tag_configure("head", font=app.fonts.bold, spacing1=int(10 * s), spacing3=4)
-        self.box.tag_configure("item", lmargin2=int(14 * s), spacing3=3)
-        for heading, lines in SECTIONS:
-            self.box.insert("end", heading + "\n", "head")
-            for line in lines:
-                self.box.insert("end", f"•  {line}\n", "item")
-        self.box.configure(state="disabled")
+        if not is_rtl():
+            self.box.tag_configure("head", font=app.fonts.bold, spacing1=int(10 * s), spacing3=4)
+            self.box.tag_configure("item", lmargin2=int(14 * s), spacing3=3)
+            for heading, lines in SECTIONS:
+                self.box.insert("end", tr(heading) + "\n", "head")
+                for line in lines:
+                    self.box.insert("end", f"•  {tr(line)}\n", "item")
+            self.box.configure(state="disabled")
         self.bind("<Escape>", lambda _e: self.destroy())
         width = int(min(560 * s, self.winfo_screenwidth() - 80))
         height = int(min(640 * s, self.winfo_screenheight() - 140))
@@ -94,3 +111,11 @@ class EditorHelp(tk.Toplevel):
         set_dark_titlebar(self, app.is_dark)
         bring_to_front(self)
         self.box.focus_set()
+        mirror(self)
+
+    def _draw(self, app, text: str, width: int) -> None:
+        pad = int(14 * app.scale)
+        self.box.delete("all")
+        self.photo = render(self.box, text, app.fonts.base, app.themer.p["text"], width - 2 * pad)
+        self.box.create_image(width - pad, 0, image=self.photo, anchor="ne")
+        self.box.configure(scrollregion=(0, 0, width, self.photo.height()), yscrollincrement=20)

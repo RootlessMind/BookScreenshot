@@ -13,12 +13,13 @@ import tkinter as tk
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from .. import rtl, textdraw
 from .. import watermark as wm
+from ..i18n import is_rtl
 from .widgets import zero_width_char
 
 if TYPE_CHECKING:
@@ -29,6 +30,15 @@ UNDO_LIMIT = 200
 SHIFT, CONTROL, ALT = 0x1, 0x4, 0x20000  # Tk key-state bits (the ALT bit is the Windows one)
 SAME_PLACE = 0.5  # px: two cursor stops closer than this are the same place on screen
 
+
+def _chinese_font(like: Any) -> Any:
+    """Microsoft YaHei (part of Windows) at the size of `like`, or `like` if it is missing."""
+    for name in ("msyh.ttc", "NotoSansCJK-Regular.ttc"):
+        try:
+            return ImageFont.truetype(name, like.size)
+        except OSError:
+            continue
+    return like
 
 @dataclass
 class Row:
@@ -63,7 +73,7 @@ class RtlTextBox(tk.Canvas):
         self.pad_x, self.pad_y = int(self.PAD_X * s), int(self.PAD_Y * s)
         size = int(getattr(app.fonts, self.FONT).cget("size"))
         pixels = -size if size < 0 else round(size * parent.winfo_fpixels("1i") / 72)
-        self.font = wm.load_font(max(8, pixels), "", True)
+        self.font = self.latin_font = wm.load_font(max(8, pixels), "", True)
         ascent, descent = self.font.getmetrics()
         self.glyph_height = ascent + descent
         roomy = 1.5 if lines > 1 else 1.3  # space for vowels stacked on tall letters
@@ -259,7 +269,8 @@ class RtlTextBox(tk.Canvas):
             cell.end += start
         widths = [self._measure(cell.glyph) for cell in cells]
         total = sum(widths)
-        left = self.pad_x + (max(0.0, room - total) if base else 0.0) - self.scroll_x
+        right = base or (is_rtl() and isinstance(self, RtlLabel))  # paths line up too
+        left = self.pad_x + (max(0.0, room - total) if right else 0.0) - self.scroll_x
         lefts, x = [], left
         for width in widths:
             lefts.append(x)
@@ -551,7 +562,16 @@ class RtlTextBox(tk.Canvas):
 
     # -- drawing -------------------------------------------------------------------------
 
+    def _pick_font(self) -> None:
+        """Segoe UI has no Chinese characters: text with them is drawn in a font that has."""
+        chinese = any("\u3000" <= c <= "\u9fff" or "\uff00" <= c <= "\uffef" for c in self.text)
+        font = _chinese_font(self.latin_font) if chinese else self.latin_font
+        if font is not self.font:
+            self.font = font
+            self._widths.clear()  # the measured letter widths belong to the other font
+
     def refresh(self) -> None:
+        self._pick_font()
         self._relayout()
         self._scroll_to_cursor()
         self._schedule_draw()

@@ -306,6 +306,9 @@ class WindowsTray(Tray):
             user32.DispatchMessageW(ctypes.byref(message))
         if icon and self.icon_path:
             user32.DestroyIcon(icon)
+        # so the icon can be created again (the window is rebuilt when the language changes)
+        user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+        user32.UnregisterClassW("BookScreenshotTrayWindow", instance)
 
 
 def create_tray(

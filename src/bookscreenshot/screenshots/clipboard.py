@@ -8,6 +8,8 @@ import time
 
 from PIL import Image
 
+from ..i18n import tr
+
 
 class ClipboardError(Exception):
     pass
@@ -26,7 +28,7 @@ def is_supported() -> bool:
 
 def copy_image(image: Image.Image) -> None:  # pragma: no cover - needs Windows
     if not is_supported():
-        raise ClipboardError("Copying to the clipboard works on Windows only.")
+        raise ClipboardError(tr("Copying to the clipboard works on Windows only."))
     import ctypes
     from ctypes import wintypes
 
@@ -49,20 +51,20 @@ def copy_image(image: Image.Image) -> None:  # pragma: no cover - needs Windows
             break
         time.sleep(0.05)
     else:
-        raise ClipboardError("The clipboard is in use by another program.")
+        raise ClipboardError(tr("The clipboard is in use by another program."))
     try:
         user32.EmptyClipboard()
         handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
         if not handle:
-            raise ClipboardError("Not enough memory to copy the picture.")
+            raise ClipboardError(tr("Not enough memory to copy the picture."))
         pointer = kernel32.GlobalLock(handle)
         if not pointer:
             kernel32.GlobalFree(handle)
-            raise ClipboardError("Could not copy the picture.")
+            raise ClipboardError(tr("Could not copy the picture."))
         ctypes.memmove(pointer, data, len(data))
         kernel32.GlobalUnlock(handle)
         if not user32.SetClipboardData(8, handle):  # CF_DIB
             kernel32.GlobalFree(handle)
-            raise ClipboardError("Could not copy the picture.")
+            raise ClipboardError(tr("Could not copy the picture."))
     finally:
         user32.CloseClipboard()

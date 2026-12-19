@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageTk
 
+from ..i18n import mirror, tr
 from . import geometry as geo
 from .colorpicker import ColorPicker
 from .inputs import normalize_hex, reader_color
+from .rtl_draw import UiLabel, canvas_text, measure
 from .rtl_text import RtlEntry
 from .widgets import (
     Card,
@@ -100,11 +102,20 @@ class CropEditor(tk.Toplevel):
         self.themer.hook(self._on_theme)
         self._sync_fields()
         self.canvas.focus_set()
+        mirror(self)
+        self._fit_panel()
 
     # ------------------------------------------------------------------ layout
 
+    def _fit_panel(self) -> None:
+        """Widen the side panel to its contents: a fixed width cut them off."""
+        panel, scroller, buttons = self._panel
+        self.update_idletasks()
+        need = max(scroller.inner.winfo_reqwidth(), buttons.winfo_reqwidth())
+        panel.configure(width=max(int(318 * self.scale), need + int(20 * self.scale)))
+
     def _label(self, parent: tk.Misc, text: str, muted: bool = True, font: Any = None) -> tk.Label:
-        label = tk.Label(parent, text=text, font=font or self.fonts.small, anchor="w")
+        label = UiLabel(parent, text=text, font=font or self.fonts.small, anchor="w")
         self.themer.track(label, bg="surface", fg="muted" if muted else "text")
         return label
 
@@ -128,25 +139,27 @@ class CropEditor(tk.Toplevel):
         bar.grid(row=0, column=0, sticky="ew", pady=(0, int(10 * s)))
         self.tool_switch = Segmented(
             bar, self.themer, s,
-            [("crop", "Crop area"), ("turn", "Next-page button"), ("activate", "Activation point")],
+            [(
+                "crop", tr("Crop area")
+            ), ("turn", tr("Next-page button")), ("activate", tr("Activation point"))],  # fmt: skip
             "crop", self._set_tool, self.fonts.small, parent_bg="bg",
         )  # fmt: skip
         self.tool_switch.pack(side="left")
         self.retake_button = PillButton(
-            bar, self.themer, s, "Retake snapshot", self._retake, font=self.fonts.small,
+            bar, self.themer, s, tr("Retake snapshot"), self._retake, font=self.fonts.small,
             parent_bg="bg", height=32,
         )  # fmt: skip
         self.retake_button.pack(side="right")
         zoom_group = tk.Frame(bar)
         self.themer.track(zoom_group, bg="bg")
         zoom_group.pack(side="right", padx=(0, int(10 * s)))
-        for text, command in (("Fit", self._zoom_fit), ("+", lambda: self._zoom_step(1.4)),
+        for text, command in ((tr("Fit"), self._zoom_fit), ("+", lambda: self._zoom_step(1.4)),
                               ("−", lambda: self._zoom_step(1 / 1.4))):  # fmt: skip
             PillButton(
                 zoom_group, self.themer, s, text, command, font=self.fonts.small, parent_bg="bg",
                 height=32, min_width=34,
             ).pack(side="right", padx=(4, 0))  # fmt: skip
-        self.zoom_label = tk.Label(zoom_group, text="100%", font=self.fonts.small, width=6)
+        self.zoom_label = UiLabel(zoom_group, text="100%", font=self.fonts.small, width=6)
         self.themer.track(self.zoom_label, bg="bg", fg="muted")
         self.zoom_label.pack(side="right")
 
@@ -174,11 +187,11 @@ class CropEditor(tk.Toplevel):
             self.canvas.bind(f"<{key}>", lambda _e, a=dx, b=dy: self._nudge(a, b, 1))
             self.canvas.bind(f"<Shift-{key}>", lambda _e, a=dx, b=dy: self._nudge(a, b, 10))
 
-        hint = tk.Label(
+        hint = UiLabel(
             left,
             text=(
-                "Drag to draw or adjust the crop · wheel or +/− to zoom · right-drag to move "
-                "around · arrows nudge 1 px (Shift: 10 px)"
+                tr("Drag to draw or adjust the crop · wheel or +/− to zoom · right-drag to move "
+                "around · ← ↑ → ↓ nudge 1 px (Shift: 10 px)")
             ),
             font=self.fonts.small, anchor="w",
         )  # fmt: skip
@@ -205,12 +218,12 @@ class CropEditor(tk.Toplevel):
         self.reader_var = tk.StringVar(value=str(profile.get("reader", "Custom")))
         self.delay_var = tk.StringVar(value=str(int(profile.get("delay_ms", 300))))
         row = 0
-        self._label(body, "Profile name").grid(row=row, column=0, columnspan=2, sticky="w")
+        self._label(body, tr("Profile name")).grid(row=row, column=0, columnspan=2, sticky="w")
         name_entry = RtlEntry(body, self.app, self.name_var)  # Persian names are fine
         name_entry.grid(row=row + 1, column=0, columnspan=2, sticky="ew", pady=(2, 10))
         if not self.name_editable:
             name_entry.set_enabled(False)
-        self._label(body, "Reader application").grid(
+        self._label(body, tr("Reader application")).grid(
             row=row + 2, column=0, columnspan=2, sticky="w"
         )
         ttk.Entry(
@@ -219,7 +232,7 @@ class CropEditor(tk.Toplevel):
 
         # Color of this profile in the profile list (empty = the reader app's own color).
         self.color_value = normalize_hex(profile.get("color")) or ""
-        self._label(body, "Profile color").grid(row=row + 4, column=0, columnspan=2, sticky="w")
+        self._label(body, tr("Profile color")).grid(row=row + 4, column=0, columnspan=2, sticky="w")
         holder = tk.Frame(body)
         self.themer.track(holder, bg="surface")
         holder.grid(row=row + 5, column=0, columnspan=2, sticky="ew", pady=(2, 14))
@@ -233,7 +246,7 @@ class CropEditor(tk.Toplevel):
         self.color_text = self._label(holder, "")
         self.color_text.pack(side="left", padx=(int(10 * s), 0))
         PillButton(
-            holder, self.themer, s, "Default", self._reset_color,
+            holder, self.themer, s, tr("Default"), self._reset_color,
             font=self.fonts.small, height=26, parent_bg="surface",
         ).pack(side="right")  # fmt: skip
         self.reader_var.trace_add("write", lambda *_a: self._show_color())
@@ -275,21 +288,23 @@ class CropEditor(tk.Toplevel):
             title.grid(row=r, column=0, columnspan=2, sticky="w", pady=(4, 6))
             return r + 1
 
-        row = section(row, "Crop area")
-        add_pair(row, ("left", "Left"), ("top", "Top"))
-        add_pair(row + 1, ("right", "Right"), ("bottom", "Bottom"))
+        row = section(row, tr("Crop area"))
+        add_pair(row, ("left", tr("Left")), ("top", tr("Top")))
+        add_pair(row + 1, ("right", tr("Right")), ("bottom", tr("Bottom")))
         self.size_label = self._label(body, "")
         self.size_label.grid(row=row + 2, column=0, columnspan=2, sticky="w", pady=(0, 10))
         row += 3
-        row = section(row, "Next-page button")
+        row = section(row, tr("Next-page button"))
         add_pair(row, ("turn_x", "X"), ("turn_y", "Y"))
-        row = section(row + 1, "Activation point")
+        row = section(row + 1, tr("Activation point"))
         add_pair(row, ("activate_x", "X"), ("activate_y", "Y"))
-        self._label(body, "Clicked to bring the reader to the front.").grid(
+        self._label(body, tr("Clicked to bring the reader to the front.")).grid(
             row=row + 1, column=0, columnspan=2, sticky="w", pady=(0, 10)
         )
         row += 2
-        self._label(body, "Page-turn delay (ms)").grid(row=row, column=0, columnspan=2, sticky="w")
+        self._label(
+            body, tr("Page-turn delay (ms)")
+        ).grid(row=row, column=0, columnspan=2, sticky="w")  # fmt: skip
         delay = ttk.Spinbox(
             body, from_=0, to=60000, increment=50, textvariable=self.delay_var,
             style="Field.TSpinbox", width=8, validate="key", validatecommand=digits_only(self),
@@ -297,7 +312,7 @@ class CropEditor(tk.Toplevel):
         )  # fmt: skip
         delay.grid(row=row + 1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
-        self.error_label = tk.Label(
+        self.error_label = UiLabel(
             right, text="", font=self.fonts.small, anchor="w", justify="left",
             wraplength=int(300 * s),
         )  # fmt: skip
@@ -305,17 +320,20 @@ class CropEditor(tk.Toplevel):
         self.error_label.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
         buttons = tk.Frame(right)
+        self._panel = (right, scroller, buttons)
         self.themer.track(buttons, bg="bg")
         buttons.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         PillButton(
-            buttons, self.themer, s, "Save", self._save, kind="primary", font=self.fonts.bold,
+            buttons, self.themer, s, tr("Save"), self._save, kind="primary", font=self.fonts.bold,
             parent_bg="bg", min_width=96,
         ).pack(side="right")  # fmt: skip
         PillButton(
-            buttons, self.themer, s, "Cancel", self._cancel, font=self.fonts.base, parent_bg="bg",
+            buttons, self.themer, s, tr(
+                "Cancel"
+            ), self._cancel, font=self.fonts.base, parent_bg="bg",  # fmt: skip
         ).pack(side="right", padx=(0, 8))  # fmt: skip
         PillButton(
-            buttons, self.themer, s, "Reset", self._reset, font=self.fonts.base, parent_bg="bg",
+            buttons, self.themer, s, tr("Reset"), self._reset, font=self.fonts.base, parent_bg="bg",
         ).pack(side="left")  # fmt: skip
 
     # ------------------------------------------------------------- field sync
@@ -398,22 +416,22 @@ class CropEditor(tk.Toplevel):
         self._transform = geo.ZoomTransform(
             self.W, self.H, width, height, margin=margin, zoom=self.zoom, center=self.zoom_center
         )
-        tr = self._transform
-        self.zoom, self.zoom_center = tr.zoom, tr.center
-        left, top, right, bottom = tr.visible_screen_rect()
-        x0, y0 = tr.to_view(left, top)
-        x1, y1 = tr.to_view(right, bottom)
+        view = self._transform
+        self.zoom, self.zoom_center = view.zoom, view.center
+        left, top, right, bottom = view.visible_screen_rect()
+        x0, y0 = view.to_view(left, top)
+        x1, y1 = view.to_view(right, bottom)
         size = (max(1, round(x1 - x0)), max(1, round(y1 - y0)))
         self._base_origin = (round(x0), round(y0))
         rgb = self._snapshot_rgb()
         if rgb is not None:
-            method = Image.Resampling.NEAREST if tr.scale >= 3 else Image.Resampling.BILINEAR
+            method = Image.Resampling.NEAREST if view.scale >= 3 else Image.Resampling.BILINEAR
             base = rgb.crop((left, top, right, bottom)).resize(size, method)
         else:
             base = Image.new("RGB", size, self.themer.p["soft"])
         self._base = base
         self._dim = Image.blend(base, Image.new("RGB", size, (0, 0, 0)), DIM_STRENGTH)
-        self.zoom_label.configure(text=f"{round(tr.scale * 100)}%")
+        self.zoom_label.configure(text=f"{round(view.scale * 100)}%")
 
     # -- zoom and pan ---------------------------------------------------------------
 
@@ -466,12 +484,12 @@ class CropEditor(tk.Toplevel):
         self._redraw_pending = False
         if not self.winfo_exists() or self._base is None or self._dim is None:
             return
-        p, s, tr = self.themer.p, self.scale, self._transform
+        p, s, view = self.themer.p, self.scale, self._transform
         canvas = self.canvas
         canvas.delete("all")
 
-        x0, y0 = tr.to_view(*self.crop[:2])
-        x1, y1 = tr.to_view(*self.crop[2:])
+        x0, y0 = view.to_view(*self.crop[:2])
+        x1, y1 = view.to_view(*self.crop[2:])
         ox, oy = self._base_origin
         bw, bh = self._base.size
         box = (
@@ -486,9 +504,8 @@ class CropEditor(tk.Toplevel):
         canvas.create_rectangle(ox - 1, oy - 1, ox + bw, oy + bh, outline=p["border"], width=1)
 
         if self.snapshot is None:
-            canvas.create_text(
-                ox + bw / 2, oy + bh / 2, fill=p["muted"], font=self.fonts.base,
-                text="No snapshot yet. Show your reader, then press “Retake snapshot”.",
+            canvas_text(canvas, ox + bw / 2, oy + bh / 2, fill=p["muted"], font=self.fonts.base,
+                text=tr("No snapshot yet. Show your reader, then press “Retake snapshot”."),
                 width=bw * 0.8, justify="center",
             )  # fmt: skip
 
@@ -504,8 +521,8 @@ class CropEditor(tk.Toplevel):
                     fill=p["accent"], outline=p["surface"], width=1,
                 )  # fmt: skip
 
-        self._draw_marker(self.turn, p["mark_turn"], "Next page", "turn")
-        self._draw_marker(self.activate, p["mark_activate"], "Activate", "activate")
+        self._draw_marker(self.turn, p["mark_turn"], tr("Next page"), "turn")
+        self._draw_marker(self.activate, p["mark_activate"], tr("Activate"), "activate")
 
         if self._pill_text:
             self._draw_pill(x0, y0, self._pill_text, p["accent"], p["accent_text"], above=True)
@@ -527,14 +544,14 @@ class CropEditor(tk.Toplevel):
     ) -> None:  # fmt: skip
         s, canvas = self.scale, self.canvas
         font = self.fonts.small_bold
-        w = font.measure(text) + int(14 * s)
+        w = measure(canvas, text, font) + int(14 * s)
         h = int(20 * s)
         top = y - h - 4 * s if above else y
         if top < 2:
             top = y + 6 * s if above else 2
         left = max(2, min(x, canvas.winfo_width() - w - 2))
         canvas.create_rectangle(left, top, left + w, top + h, fill=fill, outline="")
-        canvas.create_text(left + w / 2, top + h / 2, text=text, fill=fg, font=font)
+        canvas_text(canvas, left + w / 2, top + h / 2, text=text, fill=fg, font=font)
 
     # ------------------------------------------------------------ interaction
 
@@ -687,7 +704,7 @@ class CropEditor(tk.Toplevel):
     def _show_color(self) -> None:
         self.color_swatch.configure(bg=self._effective_color())
         self.color_text.configure(
-            text=self.color_value if self.color_value else "Same as the reader app"
+            text=self.color_value if self.color_value else tr("Same as the reader app")
         )
 
     def _pick_color(self) -> None:
@@ -715,14 +732,14 @@ class CropEditor(tk.Toplevel):
     def _save(self) -> None:
         name = self.name_var.get().strip()
         if not name:
-            self.error_label.configure(text="Please give this profile a name.")
+            self.error_label.configure(text=tr("Please give this profile a name."))
             return
         delay_text = self.delay_var.get().strip()
         if not delay_text.isdigit():
-            self.error_label.configure(text="The page-turn delay must be a whole number.")
+            self.error_label.configure(text=tr("The page-turn delay must be a whole number."))
             return
         if not geo.is_valid_crop(self.crop, self.W, self.H):
-            self.error_label.configure(text="The crop area does not fit this screen.")
+            self.error_label.configure(text=tr("The crop area does not fit this screen."))
             return
         result = {
             "name": name,

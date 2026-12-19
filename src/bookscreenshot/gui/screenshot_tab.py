@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog
 from typing import TYPE_CHECKING
 
 from .. import hotkeys, sizing
+from ..i18n import tr
 from ..screenshots import output, screens, windows
 from ..screenshots.modes import (
     AFTER_LABELS,
@@ -21,6 +22,8 @@ from ..screenshots.modes import (
 )
 from .dropdown import ITEM, Dropdown, DropdownRow
 from .fs import open_folder
+from .path_box import PathBox
+from .rtl_draw import UiLabel
 from .shortcut_dialog import ShortcutDialog
 from .widgets import Card, PillButton, ScrollFrame, Segmented, Switch
 
@@ -38,13 +41,13 @@ class Tile(tk.Frame):
         s = app.scale
         super().__init__(parent, bd=0, highlightthickness=1, cursor="hand2")
         self.app, self.command, self.enabled, self._hover = app, command, True, False
-        self.title_label = tk.Label(self, text=title, font=app.fonts.bold, anchor="w", bd=0)
-        self.hint_label = tk.Label(
+        self.title_label = UiLabel(self, text=title, font=app.fonts.bold, anchor="w", bd=0)
+        self.hint_label = UiLabel(
             self, text=hint, font=app.fonts.small, anchor="w", justify="left", bd=0,
             wraplength=int(190 * s),
         )  # fmt: skip
         # the shortcut of this tile: a click on it changes the shortcut, not the screenshot
-        self.chip = tk.Label(self, text="", font=app.fonts.small, anchor="w", bd=0, cursor="hand2")
+        self.chip = UiLabel(self, text="", font=app.fonts.small, anchor="w", bd=0, cursor="hand2")
         self.chip_role = "muted"
         self.chip.bind("<Enter>", lambda _e: self.chip.configure(fg=app.themer.p["accent"]))
         self.chip.bind("<Leave>", lambda _e: self.repaint())
@@ -128,7 +131,7 @@ class ScreenshotPage(tk.Frame):
         gap = int(10 * s)
         for position, mode in enumerate(MODE_ORDER):
             tile = Tile(
-                grid, app, MODE_TITLES[mode], MODE_HINTS[mode], lambda m=mode: self._take(m)
+                grid, app, tr(MODE_TITLES[mode]), tr(MODE_HINTS[mode]), lambda m=mode: self._take(m)
             )  # fmt: skip
             row, column = divmod(position, COLUMNS)
             tile.grid(
@@ -141,13 +144,13 @@ class ScreenshotPage(tk.Frame):
                 a.mode: a.id for a in hotkeys.ACTIONS if a.mode is not None
             }  # which shortcut belongs to which tile
             if mode in WINDOW_MODES and not windows.is_supported():
-                tile.set_hint("Windows only")
+                tile.set_hint(tr("Windows only"))
                 tile.set_enabled(False)
 
         # -- options: what to capture on the left, where and how it is saved on the right
         options = Card(outer, app.themer, s, pad=16)
         options.pack(fill="x", pady=(int(12 * s), 0), padx=(0, gap_right))
-        app._label(options.body, "Options", font=app.fonts.heading).pack(anchor="w")
+        app._label(options.body, tr("Options"), font=app.fonts.heading).pack(anchor="w")
         columns = app._frame(options.body)
         columns.pack(fill="x", pady=(int(10 * s), 0))
         columns.columnconfigure(0, weight=1, uniform="options")
@@ -166,7 +169,7 @@ class ScreenshotPage(tk.Frame):
 
         # -- result of the last screenshot
         self.open_button = PillButton(
-            bar, app.themer, s, "Open folder", self._open_folder, font=app.fonts.base,
+            bar, app.themer, s, tr("Open folder"), self._open_folder, font=app.fonts.base,
             height=32, parent_bg="bg",
         )  # fmt: skip
         self.open_button.pack(side="right")
@@ -184,18 +187,18 @@ class ScreenshotPage(tk.Frame):
 
     def _build_capture_options(self, left: tk.Frame) -> None:
         app, s = self.app, self.app.scale
-        app._label(left, "Monitor for “Full screen” and “Delayed”", role="muted",
+        app._label(left, tr("Monitor for “Full screen” and “Delayed”"), role="muted",
                    font=app.fonts.small).pack(anchor="w")  # fmt: skip
         self.monitors: list[screens.Monitor] = []
         self.monitor_box = Dropdown(left, app.themer, s, app.fonts, self._on_monitor)
         self.monitor_box.pack(fill="x", pady=(int(3 * s), 0))
-        app._label(left, "Delay for “Delayed”", role="muted", font=app.fonts.small).pack(
+        app._label(left, tr("Delay for “Delayed”"), role="muted", font=app.fonts.small).pack(
             anchor="w", pady=(int(12 * s), 0)
         )
         delay = self.controller.delay()
-        choices = [(str(n), f"{n} s") for n in DELAY_CHOICES]
+        choices = [(str(n), tr("{n} s", n=n)) for n in DELAY_CHOICES]
         if delay not in DELAY_CHOICES:
-            choices.append((str(delay), f"{delay} s"))
+            choices.append((str(delay), tr("{n} s", n=delay)))
         self.delay_switch = Segmented(
             left, app.themer, s, choices, str(delay), self._on_delay, app.fonts.small
         )  # fmt: skip
@@ -206,7 +209,7 @@ class ScreenshotPage(tk.Frame):
             toggle, app.themer, s, self.controller.hide_app(), self._on_hide
         )  # fmt: skip
         self.hide_switch.pack(side="right")
-        label = app._label(toggle, "Hide this window while taking the screenshot")
+        label = app._label(toggle, tr("Hide this window while taking the screenshot"))
         label.pack(side="left")
         label.bind("<Button-1>", lambda _e: self.hide_switch.toggle())
         back = app._frame(left)
@@ -215,7 +218,7 @@ class ScreenshotPage(tk.Frame):
             back, app.themer, s, self.controller.bring_back(), self._on_bring_back
         )  # fmt: skip
         self.back_switch.pack(side="right")
-        back_label = app._label(back, "Show this window again after the screenshot")
+        back_label = app._label(back, tr("Show this window again after the screenshot"))
         back_label.pack(side="left")
         back_label.bind("<Button-1>", lambda _e: self.back_switch.toggle())
 
@@ -227,25 +230,25 @@ class ScreenshotPage(tk.Frame):
 
         app, s = self.app, self.app.scale
         controller = self.controller
-        app._label(right, "Save screenshots in", role="muted", font=app.fonts.small).pack(
+        app._label(right, tr("Save screenshots in"), role="muted", font=app.fonts.small).pack(
             anchor="w"
         )
         row = app._frame(right)
         row.pack(fill="x", pady=(int(3 * s), 0))
         self._folder_text = tk.StringVar()
-        ttk.Entry(
-            row, textvariable=self._folder_text, state="readonly", style="Field.TEntry",
-            font=app.fonts.small,
-        ).pack(side="left", fill="x", expand=True)  # fmt: skip
+        self.folder_box = PathBox(
+            row, app, self._folder_text, shown=self._folder_shown, apply=self._set_folder
+        )
+        self.folder_box.pack(side="left", fill="x", expand=True)
         PillButton(
-            row, app.themer, s, "Browse…", self._browse_folder, font=app.fonts.base, height=32
+            row, app.themer, s, tr("Browse…"), self._browse_folder, font=app.fonts.base, height=32
         ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
         PillButton(
-            row, app.themer, s, "Default", self._default_folder, font=app.fonts.base, height=32
+            row, app.themer, s, tr("Default"), self._default_folder, font=app.fonts.base, height=32
         ).pack(side="left", padx=(int(6 * s), 0))  # fmt: skip
         self._show_folder()
 
-        app._label(right, "Picture format", role="muted", font=app.fonts.small).pack(
+        app._label(right, tr("Picture format"), role="muted", font=app.fonts.small).pack(
             anchor="w", pady=(int(12 * s), 0)
         )
         row = app._frame(right)
@@ -273,16 +276,16 @@ class ScreenshotPage(tk.Frame):
 
     def _build_after_options(self, body: tk.Frame) -> None:
         app, s = self.app, self.app.scale
-        app._label(body, "After taking a screenshot", font=app.fonts.heading).pack(anchor="w")
+        app._label(body, tr("After taking a screenshot"), font=app.fonts.heading).pack(anchor="w")
         app._label(
-            body, "What happens to the picture, for each way of taking one.", role="muted",
+            body, tr("What happens to the picture, for each way of taking one."), role="muted",
             font=app.fonts.small,
         ).pack(anchor="w")  # fmt: skip
         columns = app._frame(body)
         columns.pack(fill="x", pady=(int(4 * s), 0))
         for column in range(AFTER_COLUMNS):
             columns.columnconfigure(column, weight=1, uniform="after")
-        rows = [DropdownRow(ITEM, AFTER_LABELS[a]) for a in AFTER_ORDER]
+        rows = [DropdownRow(ITEM, tr(AFTER_LABELS[a])) for a in AFTER_ORDER]
         per_column = -(-len(MODE_ORDER) // AFTER_COLUMNS)  # rounded up
         self.after_boxes: dict[Mode, Dropdown] = {}
         for position, mode in enumerate(MODE_ORDER):
@@ -294,7 +297,7 @@ class ScreenshotPage(tk.Frame):
                       else int(10 * s)),
                 pady=(int(8 * s), 0),
             )  # fmt: skip
-            app._label(line, MODE_TITLES[mode]).pack(side="left")
+            app._label(line, tr(MODE_TITLES[mode])).pack(side="left")
             box = Dropdown(
                 line, app.themer, s, app.fonts, lambda index, m=mode: self._on_after(m, index),
                 select_on_pick=True,
@@ -307,26 +310,33 @@ class ScreenshotPage(tk.Frame):
     # -- saving options ------------------------------------------------------------------
 
     def _show_folder(self) -> None:
+        self._folder_text.set(self._folder_shown())
+
+    def _folder_shown(self) -> str:
         configured = str(self.app.prefs.get("shot_folder", "") or "")
-        self._folder_text.set(configured or f"Default ({output.default_folder()})")
+        return configured or tr('Default ({folder})', folder=output.default_folder())
+
+    def _set_folder(self, folder: str) -> None:
+        """An empty `folder` restores the default."""
+        self.app.prefs.set("shot_folder", folder)
+        self._show_folder()
+        self._update_size()
+        self._on_status(self._default_status(), None)
+
+    def leave_check(self, retry) -> bool:
+        return self.folder_box.commit(retry)
 
     def _browse_folder(self) -> None:
         current = self.controller.folder()
         chosen = filedialog.askdirectory(
-            parent=self.winfo_toplevel(), title="Choose a folder for screenshots",
+            parent=self.winfo_toplevel(), title=tr("Choose a folder for screenshots"),
             initialdir=str(current) if current.exists() else None, mustexist=False,
         )  # fmt: skip
         if chosen:
-            self.app.prefs.set("shot_folder", chosen)
-            self._show_folder()
-            self._update_size()
-            self._on_status(self._default_status(), None)
+            self._set_folder(chosen)
 
     def _default_folder(self) -> None:
-        self.app.prefs.set("shot_folder", "")
-        self._show_folder()
-        self._update_size()
-        self._on_status(self._default_status(), None)
+        self._set_folder("")
 
     def _on_format(self, value: str) -> None:
         self.app.prefs.set("shot_format", value)
@@ -353,7 +363,7 @@ class ScreenshotPage(tk.Frame):
     # -- helpers -------------------------------------------------------------------------
 
     def _default_status(self) -> str:
-        return f"Screenshots are saved in {self.controller.folder()}"
+        return tr('Screenshots are saved in {path}', path=self.controller.folder())
 
     # -- the shortcut shown on each tile ---------------------------------------------------
 
@@ -363,7 +373,7 @@ class ScreenshotPage(tk.Frame):
             action_id = self._shortcut_ids[mode]
             combo = service.model.get(action_id)
             if combo is None:
-                text, role = "Set shortcut", "muted"
+                text, role = tr("Set shortcut"), "muted"
             else:
                 text = combo.display.replace(" + ", "+")
                 failed = action_id in service.problems and service.model.master_enabled()
@@ -410,10 +420,14 @@ class ScreenshotPage(tk.Frame):
         if len(self.monitors) > 1:
             self.tiles[Mode.FULL].set_hint(f"{chosen.label.split(' · ')[0]} only")
         else:
-            self.tiles[Mode.FULL].set_hint(MODE_HINTS[Mode.FULL])
-        self.tiles[Mode.DELAYED].set_hint(f"Full screen after {self.controller.delay()} s")
+            self.tiles[Mode.FULL].set_hint(tr(MODE_HINTS[Mode.FULL]))
+        self.tiles[Mode.DELAYED].set_hint(
+            tr('Full screen after {seconds} s', seconds=self.controller.delay())
+        )  # fmt: skip
 
     def _take(self, mode: Mode) -> None:
+        if not self.folder_box.commit(then=lambda: self._take(mode)):
+            return
         self.controller.take(mode, restore=True)
 
     def _on_monitor(self, position: int) -> None:
@@ -440,4 +454,4 @@ class ScreenshotPage(tk.Frame):
         path = self.controller.last_path
         target = path.parent if path is not None else self.controller.folder()
         if not open_folder(target):
-            self.status.configure(text="Nothing has been saved in that folder yet.")
+            self.status.configure(text=tr("Nothing has been saved in that folder yet."))

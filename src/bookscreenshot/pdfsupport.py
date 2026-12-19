@@ -29,6 +29,7 @@ from .audio.installer import (
     default_platform_ok,
     pick_wheel,
 )
+from .i18n import tr
 
 LOGGER = logging.getLogger("bookscreenshot.pdfsupport")
 
@@ -81,7 +82,7 @@ def install_pypdf(
             wanted += list(EXTRA_FOR_OLD_PYTHON)
         plan = []
         for index, name in enumerate(wanted):
-            progress(f"Looking up {name} on PyPI…", 0.02 + 0.06 * index)
+            progress(tr('Looking up {name} on PyPI…', name=name), 0.02 + 0.06 * index)
             metadata = _fetch_json(opener, PYPI_JSON.format(name=name))
             version, info = pick_wheel(metadata, pinned.get(name), python, platform_ok)
             plan.append((name, version, info))
@@ -95,7 +96,7 @@ def install_pypdf(
         for index, (name, version, info) in enumerate(plan):
             label = f"{name} {version}"
             data = _download(opener, info, progress, label, 0.15 + span * index, span)
-            progress(f"Installing {label}…", 0.15 + span * (index + 1))
+            progress(tr('Installing {label}…', label=label), 0.15 + span * (index + 1))
             wheel_path = staging / info["filename"]
             wheel_path.write_bytes(data)
             unpack = staging / f"unpacked_{index}"
@@ -106,26 +107,29 @@ def install_pypdf(
                 shutil.move(str(unpack / entry), str(managed / entry))
             installed.extend(names)
 
-        progress("Checking that the PDF component works…", 0.93)
+        progress(tr("Checking that the PDF component works…"), 0.93)
         for module in [m for m in sys.modules if m == "pypdf" or m.startswith("pypdf.")]:
             sys.modules.pop(module, None)  # use the freshly installed copy
         usable, version = check(managed)
         if not usable:
-            raise InstallError("The package was installed but could not be used.")
-        progress("Done", 1.0)
+            raise InstallError(tr("The package was installed but could not be used."))
+        progress(tr("Done"), 1.0)
         return InstallResult(
-            True, f"The PDF component (pypdf {version}) is installed.", version
+            True, tr('The PDF component (pypdf {version}) is installed.', version=version), version
         )
     except InstallError as exc:
         message = str(exc)
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         reason = getattr(exc, "reason", exc)
-        message = f"Could not reach PyPI ({reason}). Check your internet connection and try again."
+        message = tr(
+            'Could not reach PyPI ({reason}). Check your internet '
+            'connection and try again.'
+        , reason=reason)
     except (OSError, zipfile.BadZipFile, ValueError, KeyError) as exc:
-        message = f"Installation failed: {type(exc).__name__}: {exc}"
+        message = tr('Installation failed: {__name__}: {exc}', __name__=type(exc).__name__, exc=exc)
     except Exception as exc:  # never let an install problem escape into the app
         LOGGER.exception("Unexpected error while installing pypdf")
-        message = f"Installation failed: {type(exc).__name__}: {exc}"
+        message = tr('Installation failed: {__name__}: {exc}', __name__=type(exc).__name__, exc=exc)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 

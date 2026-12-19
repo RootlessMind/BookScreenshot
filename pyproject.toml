@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bookscreenshot"
-version = "1.0.0rc1"
+version = "1.0.0"
 description = "Capture book pages from a reader app and turn them into a PDF."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -55,6 +55,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+bookscreenshot = ["languages/*.json"]
 
 
 [tool.pytest.ini_options]

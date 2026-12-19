@@ -10,6 +10,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
+from .i18n import tr
 from .screenshots.modes import MODE_ORDER, MODE_TITLES, Mode
 
 MODIFIER_ORDER = ("CTRL", "ALT", "SHIFT")
@@ -109,12 +110,12 @@ def parse(text: str) -> Combo | None:
 def problem(combo: Combo) -> str | None:
     """Why this cannot be a shortcut (None if it can)."""
     if combo.key not in VK:
-        return "That key cannot be used for a shortcut."
+        return tr("That key cannot be used for a shortcut.")
     if not combo.modifiers and combo.key not in SINGLE_KEYS:
         return (
-            "That key on its own would stop working in every other program. "
+            tr("That key on its own would stop working in every other program. "
             "Hold Ctrl, Alt or Shift with it, or use a function key, Print Screen, "
-            "Pause or Scroll Lock."
+            "Pause or Scroll Lock.")
         )
     return None
 

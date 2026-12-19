@@ -11,6 +11,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 from typing import TYPE_CHECKING
 
+from ..i18n import is_rtl, mirror, tr
 from .widgets import PillButton, Switch, bring_to_front, set_dark_titlebar
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -32,7 +33,7 @@ class LinkField(tk.Entry):
         self, parent: tk.Misc, app: App, url: str, *, text: str = "", bg: str = "bg",
         in_row: bool = False,
     ):  # fmt: skip
-        """`in_row`: styled like the other right-aligned links of a settings row."""
+        """`in_row`: styled like the other links of the About table."""
         font = tkfont.Font(parent, font=app.fonts.base if in_row else app.fonts.small)
         font.configure(underline=not in_row)
         shown = text or url  # a shortened form may be shown; Ctrl+C still copies the full address
@@ -40,7 +41,7 @@ class LinkField(tk.Entry):
         super().__init__(
             parent, width=chars, font=font, relief="flat", bd=0, highlightthickness=1,
             cursor="hand2",
-            justify="right" if in_row else "left",
+            justify="right" if in_row and is_rtl() else "left",
         )  # fmt: skip
         self.url, self._font = url, font  # the font lives as long as the field
         self.insert(0, shown)
@@ -109,6 +110,10 @@ class Dialog(tk.Toplevel):
         self._done = False
         self.checked = False
         s = app.scale
+        title, message = tr(title), tr(message)
+        heading = tr(heading) if heading else heading
+        checkbox = tr(checkbox) if checkbox else checkbox
+        buttons = [(tr(label), key, kind) for label, key, kind in buttons]
         self.title(title)
         self.transient(host)
         self.resizable(False, False)
@@ -192,6 +197,7 @@ class Dialog(tk.Toplevel):
         self.geometry(f"+{max(0, x)}+{max(0, y)}")
         set_dark_titlebar(self, app.is_dark)
         bring_to_front(self)
+        mirror(self)
         try:
             self.grab_set()
         except tk.TclError:

@@ -2671,24 +2671,175 @@ def test_dialog_links_open_on_click_and_can_be_selected_and_copied(shot_app, mon
 
 
 def test_about_links_can_be_copied(shot_app):
-    from types import MethodType, SimpleNamespace
+    from types import SimpleNamespace
 
     import bookscreenshot
     from bookscreenshot.gui.dialogs import LinkField
     from bookscreenshot.gui.settings_window import SettingsPage
+    from bookscreenshot.gui.widgets import CopyIcon
 
     body = tk.Frame(shot_app.root)
     window = SimpleNamespace(app=shot_app, _section=lambda _: body, open_link=lambda _: None)
-    window._copy_link = MethodType(SettingsPage._copy_link, window)
     body.pack()
     SettingsPage._build_about(window)
     shot_app.root.update()
-    widgets = [child for row in body.winfo_children() for child in [row, *row.winfo_children()]]
+
+    def walk(widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from walk(child)
+
+    widgets = list(walk(body))
     (field,) = [w for w in widgets if isinstance(w, LinkField)]
     assert field.url == bookscreenshot.REPO_URL and bookscreenshot.REPO_URL.endswith(field.get())
-    copies = [w for w in widgets if w.winfo_class() == "Label" and w.cget("text") == "Copy link"]
+    copies = [w for w in widgets if isinstance(w, CopyIcon)]
     assert len(copies) == 2
-    for label, url in zip(copies, (bookscreenshot.RELEASES_URL, bookscreenshot.ISSUES_URL)):
-        label.event_generate("<Button-1>")
+    for icon, url in zip(copies, (bookscreenshot.RELEASES_URL, bookscreenshot.ISSUES_URL)):
+        icon.event_generate("<Button-1>")
         shot_app.root.update()
-        assert label.clipboard_get() == url and label.cget("text") == "Copied"
+        assert icon.clipboard_get() == url and icon.copied
+
+
+def test_typed_folders_are_checked_and_created_only_after_a_yes(shot_app, tmp_path):
+    from bookscreenshot.gui.dialogs import Dialog
+
+    def dialogs():
+        shot_app.root.update()
+        return [w for w in shot_app.root.winfo_children() if isinstance(w, Dialog)]
+
+    from bookscreenshot.gui.screenshot_tab import ScreenshotPage
+
+    hidden: set[str] = set()
+    shot_app.is_prompt_hidden = hidden.__contains__
+    shot_app.set_prompt_hidden = lambda prompt, value: hidden.add(prompt)
+    page = ScreenshotPage(shot_app.root, shot_app)
+    page.pack(fill="both", expand=True)
+    box = page.folder_box
+
+    def type_in(text):
+        page._folder_text.set(text)
+        return box.commit()
+
+    def saved():
+        return str(shot_app.prefs.get("shot_folder", "") or "")
+
+    shot_app.root.update()
+    box.draw()  # the box really draws (a name clash with Tk once left it blank)
+    assert box.find_all()
+    # a folder that exists is taken as it is, also with the quotes of "Copy as path"
+    assert type_in(f'"{tmp_path}"') and saved() == str(tmp_path) and box.text == str(tmp_path)
+
+    # "No" keeps the old folder and creates nothing
+    missing = tmp_path / "کتاب‌های من" / "书"
+    assert not type_in(str(missing))
+    (question,) = dialogs()
+    question._choose("no")
+    assert saved() == str(tmp_path) and not missing.exists() and box.text == str(tmp_path)
+
+    # "Yes" creates it, letter for letter, then goes on with what was waiting
+    went_on: list[bool] = []
+    page._folder_text.set(str(missing))
+    assert not box.commit(then=lambda: went_on.append(True))
+    assert not box.commit() and len(dialogs()) == 1  # never two questions
+    dialogs()[0]._choose("yes")
+    assert missing.is_dir() and saved() == str(missing) and went_on == [True]
+
+    # "Don't show this again": later folders are created without asking
+    second, third = tmp_path / "second", tmp_path / "third"
+    assert not type_in(str(second))
+    (question,) = dialogs()
+    question._check.toggle()
+    question._choose("yes")
+    assert type_in(str(third)) and third.is_dir() and not dialogs()
+
+    # not a full path, or a file: a message, and nothing changes
+    a_file = tmp_path / "a.txt"
+    a_file.write_text("x")
+    for wrong in ("books", str(a_file)):
+        assert not type_in(wrong)
+        (message,) = dialogs()
+        message._choose("ok")
+        assert saved() == str(third) and box.text == str(third)
+
+    assert type_in("") and saved() == ""  # emptied: the default again
+    assert box.text.startswith("Default (")
+    assert box.cursor == 0 and box.scroll_x == 0  # a long address shows its beginning
+
+
+def test_typed_images_folder_must_exist(shot_app, tmp_path):
+    from bookscreenshot.gui.dialogs import Dialog
+    from bookscreenshot.gui.images_pdf import ImagesPdfPage
+
+    shot_app.pdf_dir, shot_app.watermark_enabled = "", False
+    page = ImagesPdfPage(shot_app.root, shot_app)
+    page.pack(fill="both", expand=True)
+    page.folder_var.set(str(tmp_path / "nowhere"))
+    assert not page.leave_check(lambda: None)
+    shot_app.root.update()
+    (message,) = [w for w in shot_app.root.winfo_children() if isinstance(w, Dialog)]
+    message._choose("ok")
+    assert not (tmp_path / "nowhere").exists() and page.folder_var.get() == ""
+    Image.new("RGB", (8, 8)).save(tmp_path / "1.png")
+    page.folder_var.set(str(tmp_path))
+    assert page.leave_check(lambda: None) and len(page.images) == 1
+
+
+def test_editor_crop_can_be_dragged_from_any_place_on_its_edges(shot_app):
+    editor = make_editor(shot_app)
+    editor.crop = (100.0, 80.0, 300.0, 220.0)
+    editor._redraw()
+    left, top, right, bottom = editor._canvas_rect()
+    canvas = editor.canvas
+
+    def drag(x, y, dx, dy):
+        canvas.event_generate("<ButtonPress-1>", x=int(x), y=int(y))
+        canvas.event_generate("<B1-Motion>", x=int(x + dx), y=int(y + dy))
+        canvas.event_generate("<ButtonRelease-1>", x=int(x + dx), y=int(y + dy))
+        shot_app.root.update()
+
+    k = editor.scale_k
+    drag(left + (right - left) * 0.3, top, 0, 20 * k)  # on the top edge, far from any handle
+    assert editor.crop[1] == pytest.approx(100.0, abs=1.5) and editor.crop[0] == 100.0
+    left, top, right, bottom = editor._canvas_rect()
+    drag(left, top + (bottom - top) * 0.7, 30 * k, 0)  # on the left edge
+    assert editor.crop[0] == pytest.approx(130.0, abs=1.5)
+    left, top, right, bottom = editor._canvas_rect()
+    drag((left + right) / 2, (top + bottom) / 2, 10 * k, 0)  # inside: moves it
+    assert editor.crop[0] == pytest.approx(140.0, abs=1.5) and editor.crop[2] == pytest.approx(
+        310.0, abs=1.5
+    )
+
+    editor._reset()  # nothing cropped: the picture's own edge can be dragged in too
+    editor._redraw()
+    left, top, right, bottom = editor._canvas_rect()
+    drag(left + (right - left) * 0.4, bottom, 0, -60 * k)
+    assert editor.crop[3] == pytest.approx(240.0, abs=1.5) and editor.crop[1] == 0
+    editor.close()
+
+
+def test_text_boxes_draw_chinese_in_a_font_that_has_it(shot_app, monkeypatch):
+    from bookscreenshot.gui import rtl_text
+    from bookscreenshot.gui.rtl_text import RtlEntry, RtlTextBox
+
+    class Other:  # stands for Microsoft YaHei: the real font's measurements, another identity
+        def __init__(self, like):
+            self._like = like
+
+        def __getattr__(self, name):
+            return getattr(self._like, name)
+
+    monkeypatch.setattr(rtl_text, "_chinese_font", lambda like: Other(like))
+    for box in (
+        RtlEntry(shot_app.root, shot_app, tk.StringVar()),  # the name boxes
+        RtlTextBox(shot_app.root, shot_app),  # the watermark text box
+    ):
+        usual = box.font
+        box.set_text("abc")
+        assert box.font is usual
+        box.set_text("截图 abc")
+        assert isinstance(box.font, Other)
+        box.set_text("کتاب")
+        assert box.font is usual  # and back, for text without Chinese
+        box._commit("书", 1)  # typing goes through the same path
+        assert isinstance(box.font, Other)
+        box.destroy()

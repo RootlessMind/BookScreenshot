@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..i18n import tr
 from .optional import OptionalAudioSupport
 
 LOGGER = logging.getLogger("bookscreenshot.audio")
@@ -113,7 +114,7 @@ def pick_wheel(
                 continue
             if wheel_is_compatible(info["filename"], python, platform_ok):
                 return version, info
-    raise InstallError("No compatible build was found on PyPI for this computer.")
+    raise InstallError(tr("No compatible build was found on PyPI for this computer."))
 
 
 def _safe_extract(archive: zipfile.ZipFile, destination: Path) -> list[str]:
@@ -123,7 +124,9 @@ def _safe_extract(archive: zipfile.ZipFile, destination: Path) -> list[str]:
     for member in archive.infolist():
         target = (destination / member.filename).resolve()
         if root != target and root not in target.parents:
-            raise InstallError(f"Unsafe path in the downloaded package: {member.filename}")
+            raise InstallError(tr(
+                'Unsafe path in the downloaded package: {filename}'
+            , filename=member.filename))
         top_level.add(member.filename.split("/")[0])
     archive.extractall(destination)
     return sorted(top_level)
@@ -139,11 +142,11 @@ def _download(
 ) -> bytes:
     url = info["url"]
     if not url.startswith(DOWNLOAD_HOST_PREFIX):
-        raise InstallError("Refusing to download from an unexpected address.")
+        raise InstallError(tr("Refusing to download from an unexpected address."))
     expected = info["digests"]["sha256"]
     total = int(info.get("size") or 0)
     if total > MAX_DOWNLOAD_BYTES:
-        raise InstallError("The package is unexpectedly large; installation was canceled.")
+        raise InstallError(tr("The package is unexpectedly large; installation was canceled."))
     chunks: list[bytes] = []
     received = 0
     with opener(url, timeout=TIMEOUT_SECONDS) as response:
@@ -155,13 +158,19 @@ def _download(
             received += len(chunk)
             if received > MAX_DOWNLOAD_BYTES:
                 raise InstallError(
-                    "The download is unexpectedly large; installation was canceled."
+                    tr("The download is unexpectedly large; installation was canceled.")
                 )
             if total:
-                progress(f"Downloading {label}…", base + span * min(1.0, received / total))
+                progress(
+                    tr(
+                        'Downloading {label}…'
+                    , label=label), base + span * min(1.0, received / total)
+                )  # fmt: skip
     data = b"".join(chunks)
     if hashlib.sha256(data).hexdigest() != expected:
-        raise InstallError(f"{label} failed its integrity check (SHA-256 mismatch).")
+        raise InstallError(
+            tr('{label} failed its integrity check (SHA-256 mismatch).', label=label)
+        )  # fmt: skip
     return data
 
 
@@ -198,7 +207,7 @@ def install_optional_audio(
         ]
         plan: list[tuple[str, str, dict]] = []
         for index, name in enumerate(wanted):
-            progress(f"Looking up {name} on PyPI…", 0.02 + 0.06 * index)
+            progress(tr('Looking up {name} on PyPI…', name=name), 0.02 + 0.06 * index)
             metadata = _fetch_json(opener, PYPI_JSON.format(name=name))
             version, info = pick_wheel(metadata, pinned.get(name), python, platform_ok)
             plan.append((name, version, info))
@@ -212,7 +221,7 @@ def install_optional_audio(
         for index, (name, version, info) in enumerate(plan):
             label = f"{name} {version}"
             data = _download(opener, info, progress, label, 0.15 + span * index, span)
-            progress(f"Installing {label}…", 0.15 + span * (index + 1))
+            progress(tr('Installing {label}…', label=label), 0.15 + span * (index + 1))
             wheel_path = staging / info["filename"]
             wheel_path.write_bytes(data)
             unpack = staging / f"unpacked_{index}"
@@ -223,36 +232,48 @@ def install_optional_audio(
                 shutil.move(str(unpack / entry), str(managed / entry))
             installed.extend(names)
 
-        progress("Checking that audio decoding works…", 0.93)
+        progress(tr("Checking that audio decoding works…"), 0.93)
         status = support.check(force=True)
         if not status.available:
             hint = (
-                " A system file Python provides (python3.dll) could not be found. Install Python "
-                f"{sys.version_info[0]}.{sys.version_info[1]} (64-bit) from python.org, or use the "
-                "latest BookScreenshot build, then try again."
+                tr(
+                    ' A system file Python provides (python3.dll) could not be '
+                    'found. Install Python {major}.{minor} '
+                    '(64-bit) from python.org, or use the latest BookScreenshot '
+                    'build, then try again.'
+                , version_info=sys.version_info[1])
                 if status.dll_problem
                 else ""
             )
             raise InstallError(
-                f"The package was installed but could not be used ({status.error}).{hint}"
+                tr(
+                    'The package was installed but could not be used '
+                    '({error}).{hint}'
+                , error=status.error, hint=hint)
             )
-        progress("Done", 1.0)
+        progress(tr("Done"), 1.0)
         return InstallResult(
             True,
-            f"Additional audio support (miniaudio {status.version}) is installed. "
-            "MP3, FLAC and OGG files are available now; no restart is needed.",
+            tr(
+                'Additional audio support (miniaudio {version}) is '
+                'installed. MP3, FLAC and OGG files are available now; no '
+                'restart is needed.'
+            , version=status.version),
             status.version,
         )
     except InstallError as exc:
         message = str(exc)
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         reason = getattr(exc, "reason", exc)
-        message = f"Could not reach PyPI ({reason}). Check your internet connection and try again."
+        message = tr(
+            'Could not reach PyPI ({reason}). Check your internet '
+            'connection and try again.'
+        , reason=reason)
     except (OSError, zipfile.BadZipFile, json.JSONDecodeError, KeyError) as exc:
-        message = f"Installation failed: {type(exc).__name__}: {exc}"
+        message = tr('Installation failed: {__name__}: {exc}', __name__=type(exc).__name__, exc=exc)
     except Exception as exc:  # never let an install problem escape into the app
         LOGGER.exception("Unexpected error while installing audio support")
-        message = f"Installation failed: {type(exc).__name__}: {exc}"
+        message = tr('Installation failed: {__name__}: {exc}', __name__=type(exc).__name__, exc=exc)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -260,7 +281,7 @@ def install_optional_audio(
     _remove_entries(managed, installed)
     support.check(force=True)
     LOGGER.warning("Audio support installation failed: %s", message)
-    return InstallResult(False, message + " WAV notifications keep working.")
+    return InstallResult(False, message + tr(" WAV notifications keep working."))
 
 
 def manual_instructions(managed: Path, frozen: bool) -> str:

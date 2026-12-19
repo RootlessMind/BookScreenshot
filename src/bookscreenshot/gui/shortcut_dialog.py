@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from .. import hotkeys
+from ..i18n import mirror, tr
 from .shortcut_service import ShortcutService
 from .widgets import PillButton, bring_to_front, set_dark_titlebar
 
@@ -27,7 +28,7 @@ class ShortcutDialog(tk.Toplevel):
         self.action = hotkeys.ACTION_BY_ID[action_id]
         self._closed = False
         s = app.scale
-        self.title("Shortcut")
+        self.title(tr("Shortcut"))
         self.transient(host)
         self.resizable(False, False)
         self.configure(bg=app.themer.p["bg"])
@@ -38,7 +39,7 @@ class ShortcutDialog(tk.Toplevel):
         wrap = int(420 * s)
         app._label(body, self.action.label, bg="bg", font=app.fonts.heading).pack(anchor="w")
         app._label(
-            body, "Press the keys you want to use for this.", bg="bg", justify="left",
+            body, tr("Press the keys you want to use for this."), bg="bg", justify="left",
             wraplength=wrap,
         ).pack(anchor="w", pady=(int(6 * s), 0))  # fmt: skip
         self.shown = app._label(body, self._current_text(), bg="bg", font=app.fonts.heading)
@@ -50,15 +51,17 @@ class ShortcutDialog(tk.Toplevel):
         self.message.pack(anchor="w", pady=(int(4 * s), 0))
         app._label(
             body,
-            "One key is enough for the function keys, Print Screen, Pause and Scroll Lock. "
-            "Any other key needs Ctrl, Alt or Shift held with it.",
+            tr("One key is enough for the function keys, Print Screen, Pause and Scroll Lock. "
+            "Any other key needs Ctrl, Alt or Shift held with it."),
             role="muted", bg="bg", font=app.fonts.small, justify="left", wraplength=wrap,
         ).pack(anchor="w", pady=(int(8 * s), 0))  # fmt: skip
         row = tk.Frame(body)
         app.themer.track(row, bg="bg")
         row.pack(fill="x", pady=(int(18 * s), 0))
         for text, command in (
-            ("Cancel", self.close), ("Switch off", self._switch_off), ("Default", self._default),
+            (tr("Cancel"), self.close), (tr(
+                'Switch off'
+            ), self._switch_off), (tr("Default"), self._default),
         ):
             PillButton(
                 row, app.themer, s, text, command, font=app.fonts.base, parent_bg="bg",
@@ -73,6 +76,7 @@ class ShortcutDialog(tk.Toplevel):
         self.geometry(f"+{max(0, x)}+{max(0, y)}")
         set_dark_titlebar(self, app.is_dark)
         bring_to_front(self)
+        mirror(self)
         try:
             self.grab_set()
         except tk.TclError:
@@ -82,7 +86,7 @@ class ShortcutDialog(tk.Toplevel):
 
     def _current_text(self) -> str:
         combo = self.service.model.get(self.action_id)
-        return combo.display if combo else "Not set"
+        return combo.display if combo else tr("Not set")
 
     def _on_key(self, event: tk.Event) -> str | None:
         combo = hotkeys.combo_from_event(int(event.keycode), str(event.keysym), int(event.state))

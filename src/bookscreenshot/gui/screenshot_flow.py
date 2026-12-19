@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING
 from PIL import Image
 
 from .. import sizing
+from ..i18n import tr
 from ..screenshots import clipboard, output, screens, windows
 from ..screenshots.modes import WINDOW_MODES, After, Mode, after_for
 from . import space_prompt
 from .picker import RegionPicker, WindowPicker
+from .rtl_draw import UiLabel
 from .shot_editor import AfterShotDialog, ScreenshotEditor
 from .widgets import bring_to_front
 
@@ -109,10 +111,10 @@ class ScreenshotController:
         if self.busy or self.app.job is not None:
             return
         if mode in WINDOW_MODES and not windows.is_supported():
-            self.notify("Capturing a window works on Windows only.")
+            self.notify(tr("Capturing a window works on Windows only."))
             return
         if mode is Mode.LAST and self.last_region() is None:
-            self.notify("Take a region screenshot first, then it can be repeated.")
+            self.notify(tr("Take a region screenshot first, then it can be repeated."))
             return
         self.busy = True
         self._restore = restore
@@ -136,7 +138,7 @@ class ScreenshotController:
             elif mode is Mode.LAST:
                 rect = screens.clip_rect(self.last_region() or (0, 0, 0, 0), bounds)
                 if rect is None:
-                    self._fail("The saved region is no longer on any screen.")
+                    self._fail(tr("The saved region is no longer on any screen."))
                     return
                 self._deliver(screens.grab(rect), mode)
             elif mode is Mode.DELAYED:
@@ -151,7 +153,7 @@ class ScreenshotController:
                 self._frozen, self._frozen_origin = screens.grab(bounds), (bounds[0], bounds[1])
                 found = windows.list_windows(skip_titles=(self.app.root.title(),))
                 if not found:
-                    self._fail("No windows were found to choose from.")
+                    self._fail(tr("No windows were found to choose from."))
                     return
                 self._pending_mode = mode
                 WindowPicker(
@@ -160,11 +162,11 @@ class ScreenshotController:
                 )  # fmt: skip
         except Exception as exc:
             LOGGER.exception("Screenshot failed")
-            self._fail(f"The screenshot could not be taken ({exc}).")
+            self._fail(tr('The screenshot could not be taken ({exc}).', exc=exc))
 
     def _region_chosen(self, rect: screens.Rect | None) -> None:
         if rect is None or self._frozen is None:
-            self._finish_without_picture("Screenshot canceled.")
+            self._finish_without_picture(tr("Screenshot canceled."))
             return
         ox, oy = self._frozen_origin
         crop = (rect[0] - ox, rect[1] - oy, rect[2] - ox, rect[3] - oy)
@@ -185,7 +187,7 @@ class ScreenshotController:
         mode = self._pending_mode
         self._frozen = None
         if window is None:
-            self._finish_without_picture("Screenshot canceled.")
+            self._finish_without_picture(tr("Screenshot canceled."))
             return
         windows.bring_to_front(window.hwnd)
 
@@ -195,12 +197,12 @@ class ScreenshotController:
                 wanted = window.client if mode is Mode.CONTENT else window.frame
                 rect = screens.clip_rect(wanted, bounds)
                 if rect is None:
-                    self._fail("That window is not on any screen.")
+                    self._fail(tr("That window is not on any screen."))
                     return
                 self._deliver(screens.grab(rect), mode)
             except Exception as exc:
                 LOGGER.exception("Window screenshot failed")
-                self._fail(f"The screenshot could not be taken ({exc}).")
+                self._fail(tr('The screenshot could not be taken ({exc}).', exc=exc))
 
         self.app.root.after(WINDOW_RAISE_MS, grab_it)
 
@@ -213,7 +215,7 @@ class ScreenshotController:
             window.attributes("-topmost", True)
         except tk.TclError:
             pass
-        label = tk.Label(
+        label = UiLabel(
             window, font=app.fonts.heading, padx=int(18 * s), pady=int(10 * s),
             bg="#1f1f1d", fg="white",
         )  # fmt: skip
@@ -227,7 +229,7 @@ class ScreenshotController:
                 window.destroy()
                 app.root.after(250, then)
                 return
-            label.configure(text=f"Screenshot in {left}…")
+            label.configure(text=tr('Screenshot in {left}…', left=left))
             app.root.after(1000, lambda: tick(left - 1))
 
         tick(seconds)
@@ -279,16 +281,16 @@ class ScreenshotController:
     def save(self, image: Image.Image, parent: tk.Misc | None = None) -> str:
         self.last_ok = False
         if not self._room_for(image, self.folder(), parent):
-            message = "Not saved: not enough free space."
+            message = tr("Not saved: not enough free space.")
             self.notify(message)
             return message
         try:
             path = output.save_image(image, self.folder(), self.fmt(), self.quality())
         except OSError as exc:
-            message = f"Could not save the screenshot ({exc.strerror or exc})."
+            message = tr('Could not save the screenshot ({exc}).', exc=exc.strerror or exc)
             self.notify(message)
             return message
-        message = f"Saved {path.name}"
+        message = tr('Saved {name}', name=path.name)
         self.last_ok = True
         self.notify(message, path)
         return message
@@ -297,30 +299,30 @@ class ScreenshotController:
         self.last_ok = False
         folder = self.folder()
         chosen = filedialog.asksaveasfilename(
-            parent=parent.winfo_toplevel(), title="Save the screenshot as",
+            parent=parent.winfo_toplevel(), title=tr("Save the screenshot as"),
             initialdir=str(folder) if folder.exists() else None,
             initialfile=output.timestamp_stem(),
             defaultextension=output.extension_for(self.fmt()),
             filetypes=[
-                ("PNG picture", "*.png"), ("JPEG picture", "*.jpg *.jpeg"),
-                ("WebP picture", "*.webp"),
+                (tr("PNG picture"), "*.png"), (tr("JPEG picture"), "*.jpg *.jpeg"),
+                (tr("WebP picture"), "*.webp"),
             ],
         )  # fmt: skip
         if not chosen:
             return None
         path = Path(chosen)
         if not self._room_for(image, path.parent, parent):
-            message = "Not saved: not enough free space."
+            message = tr("Not saved: not enough free space.")
             self.notify(message)
             return message
         try:
             fmt = output.format_from_path(path, self.fmt())
             output.write_image(image, path, fmt, self.quality())
         except OSError as exc:
-            message = f"Could not save the screenshot ({exc.strerror or exc})."
+            message = tr('Could not save the screenshot ({exc}).', exc=exc.strerror or exc)
             self.notify(message)
             return message
-        message = f"Saved {path.name}"
+        message = tr('Saved {name}', name=path.name)
         self.last_ok = True
         self.notify(message, path)
         return message
@@ -332,7 +334,7 @@ class ScreenshotController:
         except clipboard.ClipboardError as exc:
             message = str(exc)
         else:
-            message = "Copied to the clipboard"
+            message = tr("Copied to the clipboard")
             self.last_ok = True
         self.notify(message)
         return message
