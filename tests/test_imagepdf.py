@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -21,7 +22,7 @@ def test_list_images_filters_by_type_and_sorts(tmp_path):
         (tmp_path / name).write_bytes(b"x")
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "deep.png").write_bytes(b"x")
-    found = [p.rsplit("/", 1)[-1] for p in imagepdf.list_images(tmp_path)]
+    found = [Path(p).name for p in imagepdf.list_images(tmp_path)]
     assert found == ["p1.webp", "p2.png", "p10.jpg", "q.gif"]
     assert imagepdf.list_images(tmp_path / "missing") == []
 

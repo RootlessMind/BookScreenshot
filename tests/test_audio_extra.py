@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from bookscreenshot.audio import optional, service
+from bookscreenshot import downloads
+from bookscreenshot.audio import service
 from bookscreenshot.audio.backend import AudioFileError, scale_wav
 from bookscreenshot.audio.events import SoundEvent
 from bookscreenshot.audio.library import SoundLibrary
@@ -178,32 +179,6 @@ def test_volume_reaches_the_backend_and_zero_is_silent(tmp_path):
     manager.shutdown()
 
 
-def test_support_notice_fires_when_a_custom_file_needs_it(tmp_path):
-    lib = library(tmp_path)
-    folder = lib.custom_folder(START)
-    folder.mkdir(parents=True)
-    (folder / "song.mp3").write_bytes(b"x")
-    seen = []
-    manager = AudioManager(lib, Recorder(), lambda: True, on_needs_support=seen.append)
-    manager.notify(START)
-    assert wait(lambda: seen)
-    assert [p.name for p in seen[0]] == ["song.mp3"]
-    manager.shutdown()
-
-
-def test_service_notice_flag_is_consumed_once(tmp_path):
-    svc = service.AudioService(tmp_path, tmp_path / "Modules", enabled=lambda: True,
-                               backend=Recorder(), default_dir=tmp_path / "d")  # fmt: skip
-    (tmp_path / "d").mkdir()
-    folder = svc.library.custom_folder(START)
-    (folder / "x.flac").write_bytes(b"x")
-    assert svc.take_support_notice() is False
-    svc.notify(START)
-    assert wait(svc.take_support_notice)
-    assert svc.take_support_notice() is False
-    svc.shutdown()
-
-
 # ---------------------------------------------------------------- default sounds on disk
 
 
@@ -237,11 +212,11 @@ def test_find_default_falls_back_to_the_bundle_when_local_copy_is_incomplete(tmp
     assert service.find_default_sounds_dir(base) == bundle
 
 
-# ---------------------------------------------------------------- optional support: DLL + cache
+# ---------------------------------------------------------------- python3.dll
 
 
 def test_find_python3_dll_requires_the_matching_runtime(tmp_path, monkeypatch):
-    monkeypatch.setattr(optional, "python_dll_names", lambda: ("python3.dll", "python313.dll"))
+    monkeypatch.setattr(downloads, "python_dll_names", lambda: ("python3.dll", "python313.dll"))
     wrong, right, none = tmp_path / "wrong", tmp_path / "right", tmp_path / "none"
     for folder in (wrong, right, none):
         folder.mkdir()
@@ -249,54 +224,5 @@ def test_find_python3_dll_requires_the_matching_runtime(tmp_path, monkeypatch):
     (wrong / "python312.dll").write_bytes(b"x")
     (right / "python3.dll").write_bytes(b"x")
     (right / "python313.dll").write_bytes(b"x")
-    assert optional.find_python3_dll([none, wrong, right]) == right / "python3.dll"
-    assert optional.find_python3_dll([none, wrong]) is None
-
-
-def test_ensure_python3_dll_copies_next_to_the_extension(tmp_path, monkeypatch):
-    monkeypatch.setattr(optional, "python_dll_names", lambda: ("python3.dll", "python313.dll"))
-    home = tmp_path / "py"
-    home.mkdir()
-    (home / "python3.dll").write_bytes(b"forwarder")
-    (home / "python313.dll").write_bytes(b"runtime")
-    monkeypatch.setattr(optional, "candidate_python_dirs", lambda: [home])
-    support = optional.OptionalAudioSupport(tmp_path / "Modules" / "site-packages")
-    support.managed_dir.mkdir(parents=True)
-    assert support.ensure_python3_dll()
-    assert (support.managed_dir / "python3.dll").read_bytes() == b"forwarder"
-    monkeypatch.setattr(optional, "candidate_python_dirs", lambda: [])
-    assert support.ensure_python3_dll()  # already there: no search needed
-
-
-def test_ensure_python3_dll_reports_when_nothing_matches(tmp_path, monkeypatch):
-    monkeypatch.setattr(optional, "candidate_python_dirs", lambda: [tmp_path])
-    support = optional.OptionalAudioSupport(tmp_path / "m")
-    support.managed_dir.mkdir()
-    assert support.ensure_python3_dll() is False
-
-
-def test_not_installed_is_rechecked_so_a_fresh_install_is_seen_at_once(tmp_path):
-    managed = tmp_path / "Modules" / "site-packages"
-    sys.modules.pop("miniaudio", None)
-    before = list(sys.path)
-    try:
-        support = optional.OptionalAudioSupport(managed)
-        assert not support.check().available
-        managed.mkdir(parents=True)
-        (managed / "miniaudio.py").write_text(
-            "from types import SimpleNamespace\n__version__='9.9'\n"
-            "def decode(d):\n    return SimpleNamespace(nchannels=1, samples=[0])\n"
-        )
-        assert not support.check().available  # still inside the short negative cache
-        support._checked_at -= optional.NEGATIVE_CACHE_SECONDS + 1
-        assert support.check().available and support.check().version == "9.9"
-    finally:
-        sys.path[:] = before
-        sys.modules.pop("miniaudio", None)
-
-
-def test_dll_problem_is_recognized():
-    assert optional.SupportStatus(
-        False, None, "ImportError: DLL load failed while importing _x"
-    ).dll_problem
-    assert not optional.SupportStatus(False, None, "No module named 'miniaudio'").dll_problem
+    assert downloads.find_python3_dll([none, wrong, right]) == right / "python3.dll"
+    assert downloads.find_python3_dll([none, wrong]) is None

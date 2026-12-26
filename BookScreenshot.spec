@@ -82,7 +82,7 @@ a = Analysis(
     ['run.py'],
     pathex=['src'],
     # python3.dll is Python's stable-ABI forwarder. Nothing inside the exe needs it, so
-    # PyInstaller leaves it out, but the optional miniaudio download (_miniaudio.pyd)
+    # PyInstaller may leave it out, but miniaudio (_miniaudio.pyd) and the OCR download
     # links against it and cannot load without it.
     binaries=[(_python3_dll, '.')] if _python3_dll else [],
     datas=[
@@ -97,15 +97,33 @@ a = Analysis(
         'bookscreenshot.gui.engine',
         'bookscreenshot.gui.settings_window',
         'bookscreenshot.audio',
+        # the optional OCR module starts this program again as its worker
+        'bookscreenshot.ocr',
+        'bookscreenshot.ocr.worker',
+        'bookscreenshot.ocr.outputs',
+        'bookscreenshot.ocr.library',
+        'bookscreenshot.ocr.containers',
+        'bookscreenshot.gui.ocr_page',
+        'bookscreenshot.gui.ocr_after',
+        'bookscreenshot.ocr.estimate',
         'PIL.ImageTk',
-        # standard library modules that the downloaded pypdf needs
+        'miniaudio',
+        '_miniaudio',
+        '_cffi_backend',
+        'pypdf',
+        'bookscreenshot.gui.ocr_options',
+        # standard library modules that the downloaded OCR packages need
         'base64',
         'binascii',
         'bisect',
         'codecs',
         'contextvars',
+        'difflib',
         'decimal',
         'hashlib',
+        'html',
+        'html.entities',
+        'html.parser',
         'inspect',
         'itertools',
         'math',
@@ -114,18 +132,47 @@ a = Analysis(
         'stringprep',
         'struct',
         'unicodedata',
+        'timeit',
         'uuid',
         'xml.dom.minidom',
+        'xml.sax',
+        'xml.sax.handler',
+        'xml.sax.saxutils',
+        'xml.sax.xmlreader',
         'xml.parsers.expat',
         'zlib',
+        # more of the standard library, found in the OCR packages' sources
+        'ctypes.wintypes', 'msvcrt', 'winreg',
+        '_ctypes', '_thread', 'abc', 'argparse', 'array', 'ast', 'atexit', 'builtins', 'bz2',
+        'calendar', 'cmath', 'collections', 'collections.abc', 'concurrent.futures',
+        'contextlib', 'copy', 'copyreg', 'csv', 'ctypes', 'ctypes.util', 'dataclasses',
+        'datetime', 'email.header', 'email.message', 'email.parser', 'email.policy',
+        'encodings', 'encodings.raw_unicode_escape', 'encodings.unicode_escape', 'enum',
+        'errno', 'functools', 'gc', 'getopt', 'glob', 'graphlib', 'gzip', 'heapq', 'importlib',
+        'importlib.machinery', 'importlib.metadata', 'importlib.resources',
+        'importlib.resources.abc', 'importlib.util', 'io', 'json', 'keyword', 'linecache',
+        'logging', 'lzma', 'mimetypes', 'mmap', 'multiprocessing', 'numbers', 'operator',
+        'optparse', 'os', 'os.path', 'pathlib', 'pickle', 'pkgutil', 'platform', 'posixpath',
+        'pprint', 'random', 're', 'runpy', 'shutil', 'signal', 'stat', 'statistics',
+        'subprocess', 'sys', 'sysconfig', 'tarfile', 'tempfile', 'textwrap', 'threading',
+        'time', 'tokenize', 'traceback', 'types', 'typing', 'urllib', 'urllib.error',
+        'urllib.parse', 'urllib.request', 'warnings', 'weakref', 'webbrowser',
+        'xml.etree.ElementTree', 'xml.etree.cElementTree', 'zipfile',
     ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    # miniaudio is an optional download (Settings > Sounds); it must not be bundled.
     # MouseInfo and PyMsgBox (GPL) are optional parts of PyAutoGUI that this program never uses.
-    excludes=['miniaudio', '_miniaudio', 'mouseinfo', 'pymsgbox',
-              'pypdf', 'cryptography'],  # pypdf is downloaded only if the user accepts
+    excludes=['mouseinfo', 'pymsgbox',
+              'cryptography',  # optional part of pypdf that this program does not use
+              # The OCR module: downloaded only if the user accepts, never built in, even when
+              # the Python that builds the program has these.
+              'ketab_ocr', 'numpy', 'cv2', 'onnxruntime', 'fontTools', 'pyclipper',
+              'pypdfium2', 'pypdfium2_raw', 'google', 'flatbuffers', 'pikepdf', 'lxml',
+              'packaging',
+              # optional extras of those, which a build computer may also have
+              'huggingface_hub', 'hf_xet', 'httpx', 'httpx2', 'httpcore', 'httpcore2',
+              'yaml', 'tqdm', 'click', 'pymupdf', 'fitz', 'psutil', 'setuptools', 'pluggy'],
     noarchive=False,
     optimize=0,
 )

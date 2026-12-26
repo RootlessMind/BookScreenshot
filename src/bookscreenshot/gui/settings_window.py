@@ -20,13 +20,17 @@ from .. import (
     display_version,
     hotkeys,
 )
-from ..audio import SoundEvent, installer
+from ..audio import SoundEvent
+from ..downloads import InstallResult
 from ..i18n import is_rtl, tr
+from .card_layout import TITLES as CARD_TITLES
 from .dialogs import LinkField, open_link
+from .dropdown import ITEM, Dropdown, DropdownRow
+from .free_move import stage
 from .fs import open_folder
+from .my_tab import WHOLE_PAGES
 from .shortcut_dialog import ShortcutDialog
 from .widgets import (
-    Card,
     CopyIcon,
     PillButton,
     ScrollFrame,
@@ -74,8 +78,10 @@ class SettingsPage(tk.Frame):
 
         scroller = ScrollFrame(self, app.themer)
         scroller.pack(fill="both", expand=True, padx=(int(22 * s), int(12 * s)), pady=int(16 * s))
+        app.free.add_scrollbar(scroller, "scrollbar.settings")
         self.body = scroller.inner
         self._build_appearance()
+        self._build_tabs_section()
         self._build_capture()
         self._build_window()
         self._build_shortcuts()
@@ -83,64 +89,174 @@ class SettingsPage(tk.Frame):
         self._build_sounds()
         self._build_storage()
         self._build_about()
-        app.audio.support.check(force=True)  # pick up an install done outside the app
-        self.refresh()
-        app.themer.hook(
-            lambda _palette: self.refresh()
-        )  # re-applies status colors on theme change
 
     def on_show(self) -> None:
         self.create_folder_switch.set(not self.app.is_prompt_hidden("create_folder"))
-        self.app.audio.support.check(force=True)  # pick up an install done outside the app
-        self.refresh()
         self._refresh_shortcuts()
 
     # -- helpers ----------------------------------------------------------------
 
-    def _section(self, title: str) -> tk.Frame:
+    def _section(self, title: str, key: str) -> tk.Frame:
         s = self.app.scale
-        card = Card(self.body, self.app.themer, s, pad=18)
-        card.pack(fill="x", pady=(0, int(14 * s)), padx=(0, int(10 * s)))
-        self.app._label(card.body, title, font=self.app.fonts.heading).pack(anchor="w")
+        card, moved = self.app.new_card("settings", key, self.body, pad=18)
+        if moved:
+            self.app.pack_on_my_tab(card)
+        else:
+            card.pack(fill="x", pady=(0, int(14 * s)), padx=(0, int(10 * s)))
+        self.app._words(
+            f"settings.{key}.title", card.body, title, {"anchor": "w"}, font=self.app.fonts.heading
+        )  # fmt: skip
         return card.body
 
-    def _row(self, parent: tk.Misc, text: str, hint: str = "") -> tk.Frame:
+    def _row(
+        self, parent: tk.Misc, text: str, hint: str = "", item: str = "", key: str = ""
+    ) -> tk.Frame:  # fmt: skip
+        """A line with its text on the left; `item` ("card.item") lets it be hidden or moved."""
         s = self.app.scale
+        if item:
+            parent = self.app.new_item(f"settings.{item}", text, parent, top=12)
         row = self.app._frame(parent)
-        row.pack(fill="x", pady=(int(12 * s), 0))
+        row.pack(fill="x", pady=(0 if item else int(12 * s), 0))
         left = self.app._frame(row)
         left.pack(side="left", fill="x", expand=True)
-        self.app._label(left, text).pack(anchor="w")
+        row.piece = f"settings.{item or key}"
+        self.app._words(f"{row.piece}.text", left, text, {"anchor": "w"})
         if hint:
-            self.app._label(
-                left, hint, role="muted", font=self.app.fonts.small, justify="left",
-                wraplength=int(360 * s),
-            ).pack(anchor="w", pady=(2, 0))  # fmt: skip
+            self.app._words(
+                f"{row.piece}.hint", left, hint, {"anchor": "w", "pady": (2, 0)},
+                role="muted", font=self.app.fonts.small, justify="left", wraplength=int(360 * s),
+            )  # fmt: skip
         return row
+
+    def _control(self, row: tk.Frame, name: str, build, **pack):
+        """The control at the side of a row; it can be dragged."""
+        return self.app._piece(f"{row.piece}.{name}", row, build, **pack)
 
     # -- appearance -----------------------------------------------------------------
 
+    def _build_tabs_section(self) -> None:
+        app = self.app
+        body = self._section(tr("Tabs"), "tabs")
+        app._words(
+            "settings.tabs.intro", body,
+            tr("Turn a tab off to take it out of the window. Its features and shortcuts keep "
+               "working. At least one tab stays."),
+            {"anchor": "w"}, role="muted", font=app.fonts.small, justify="left",
+            wraplength=int(480 * app.scale),
+        )  # fmt: skip
+        self.tab_switches: dict[str, Switch] = {}
+        for key, title in app.TAB_ITEMS:
+            row = self._row(body, tr(title), key=f"tabs.{key}")
+            self.tab_switches[key] = self._control(row, "switch", lambda m, k=key: Switch(
+                m, app.themer, app.scale, k in app.shown_tabs(),
+                lambda on: self._on_tab_switch(k, on),
+            ), side="right")  # fmt: skip
+            if key in WHOLE_PAGES:
+                self._control(row, "send", lambda m, k=key: PillButton(
+                    m, app.themer, app.scale,
+                    tr("Send back") if app.page_moved(k) else tr("To My tab"),
+                    lambda: app.move_card("settings", f"{k}.page"),
+                    font=app.fonts.small, height=28,
+                ), side="right", padx=int(10 * app.scale))  # fmt: skip
+            if key in CARD_TITLES and not app.page_moved(key):
+                self._control(row, "customize", lambda m, k=key: PillButton(
+                    m, app.themer, app.scale, tr("Customize"), lambda: app.customize(k),
+                    font=app.fonts.small, height=28,
+                ), side="right", padx=int(10 * app.scale))  # fmt: skip
+        self._build_presets(body)
+
+    def _build_presets(self, body) -> None:
+        """Saved layouts: which tabs show, and where their cards are."""
+        app, s = self.app, self.app.scale
+        app._words("settings.tabs.presets.title", body, tr("Layout presets"),
+                   {"anchor": "w", "pady": (int(16 * s), 0)})  # fmt: skip
+        names = list(app.presets())
+        now = app.layout_now()
+        current = next((i + 1 for i, n in enumerate(names) if app.presets()[n] == now), None)
+        if now == {"hidden_tabs": [], "card_layout": {}, "mine": []}:
+            current = 0
+
+        def picked(index: int) -> None:
+            app.apply_preset(None if index == 0 else names[index - 1])
+
+        row = app._frame(body)
+        row.pack(fill="x", pady=(int(4 * s), 0))
+        page = stage(row)
+
+        def button(name: str, line: tk.Frame, text: str, command) -> None:
+            app._piece(f"settings.tabs.presets.{name}", line, lambda m: PillButton(
+                m, app.themer, s, text, command, font=app.fonts.small, height=30
+            ), side="right", padx=(int(8 * s), 0))  # fmt: skip
+
+        self.preset_menu = Dropdown(page, app.themer, s, app.fonts, picked)
+        self.preset_menu.set_rows(
+            [DropdownRow(ITEM, n) for n in [tr("Default layout"), *names]], current
+        )
+        app.free.add("settings.tabs.presets.list", self.preset_menu, row,
+                     side="left", fill="x", expand=True)  # fmt: skip
+        button("delete", row, tr("Delete"), self._delete_preset)
+        row = app._frame(body)
+        row.pack(fill="x", pady=(int(6 * s), 0))
+        self.preset_name = tk.StringVar(value=names[current - 1] if current else "")
+        app._piece("settings.tabs.presets.name", row,
+                   lambda m: app._entry(m, self.preset_name), side="left", fill="x", expand=True)
+        button("save", row, tr("Save preset"), self._save_preset)
+        app._words(
+            "settings.tabs.presets.help", body,
+            tr("Type a name and save the layout you have now."), {"anchor": "w", "pady": (2, 0)},
+            role="muted", font=app.fonts.small,
+        )  # fmt: skip
+        self.preset_body = body
+
+    def _save_preset(self) -> None:
+        name = self.preset_name.get().strip()[:40]
+        if name:
+            self.app.save_preset(name)
+            self._refresh_presets()
+
+    def _delete_preset(self) -> None:
+        name = self.preset_name.get().strip()
+        if name in self.app.presets():
+            self.app.delete_preset(name)
+            self._refresh_presets()
+
+    def _refresh_presets(self) -> None:
+        names = list(self.app.presets())
+        now = self.app.layout_now()
+        current = next((i + 1 for i, n in enumerate(names) if self.app.presets()[n] == now), None)
+        self.preset_menu.on_pick = lambda i: self.app.apply_preset(None if i == 0 else names[i - 1])
+        self.preset_menu.set_rows(
+            [DropdownRow(ITEM, n) for n in [tr("Default layout"), *names]], current
+        )
+
+    def _on_tab_switch(self, key: str, on: bool) -> None:
+        if not self.app.set_tab_hidden(key, not on):
+            self.tab_switches[key].set(True)  # the last one stays
+
     def _build_appearance(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("Appearance"))
+        body = self._section(tr("Appearance"), "appearance")
         row = self._row(
             body, tr("Switch themes instantly"),
             tr("Skip the fade when changing between light and dark."),
+            item="appearance.instant",
         )  # fmt: skip
-        self.instant_switch = Switch(row, app.themer, s, app.fade_instant, self._on_instant_changed)
-        self.instant_switch.pack(side="right")
+        self.instant_switch = self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, app.fade_instant, self._on_instant_changed
+        ), side="right")  # fmt: skip
 
         row = self._row(
             body, tr("Fade duration (seconds)"),
             tr("The window fades out and back in while the colors change. 0 switches instantly."),
+            item="appearance.fade",
         )  # fmt: skip
         self.fade_var = tk.StringVar(value=f"{app.fade_seconds:g}")
         self.fade_spin = ttk.Spinbox(
-            row, from_=0, to=30, increment=1, textvariable=self.fade_var, width=6,
+            stage(row), from_=0, to=30, increment=1, textvariable=self.fade_var, width=6,
             style="Field.TSpinbox", validate="key", validatecommand=seconds_only(self),
             font=app.fonts.base,
         )  # fmt: skip
-        self.fade_spin.pack(side="right")
+        app.free.add(f"{row.piece}.box", self.fade_spin, row, side="right")
         self.fade_var.trace_add("write", lambda *_a: self._on_fade_changed())
         self._update_fade_state()
 
@@ -164,99 +280,107 @@ class SettingsPage(tk.Frame):
 
     def _build_capture(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("Capture"))
+        body = self._section(tr("Capture"), "capture")
         row = self._row(
             body, tr("When a capture finishes"),
             tr("Show the result screen, or go straight to a new capture with a one-line summary."),
+            item="capture.finish",
         )  # fmt: skip
-        Segmented(
-            row, app.themer, s, [("result", tr("Show result")), ("new", tr("New capture"))],
+        self._control(row, "switch", lambda m: Segmented(
+            m, app.themer, s, [("result", tr("Show result")), ("new", tr("New capture"))],
             app.after_finish, app.set_after_finish, app.fonts.small,
-        ).pack(side="right")  # fmt: skip
+        ), side="right")  # fmt: skip
         row = self._row(
             body, tr("Stop when the mouse rests in a screen corner"),
             tr("Hold the pointer in any corner for a moment to stop, like pressing Esc."),
+            item="capture.corner",
         )  # fmt: skip
-        Switch(row, app.themer, s, app.corner_stop, app.set_corner_stop).pack(side="right")
+        self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, app.corner_stop, app.set_corner_stop
+        ), side="right")  # fmt: skip
         row = self._row(
             body, tr("Keep the computer awake while capturing"),
             tr("Stops Windows from sleeping or turning the screen off in the middle of a capture."),
+            item="capture.awake",
         )  # fmt: skip
-        Switch(row, app.themer, s, app.keep_awake, app.set_keep_awake).pack(side="right")
+        self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, app.keep_awake, app.set_keep_awake
+        ), side="right")  # fmt: skip
         row = self._row(
             body, tr("Bring this window back when a capture finishes"),
             tr("If this is off, the window stays where it is and a small notice appears instead."),
+            item="capture.back",
         )  # fmt: skip
-        Switch(
-            row, app.themer, s, app.finish_bring_back, app.set_finish_bring_back
-        ).pack(side="right")  # fmt: skip
+        self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, app.finish_bring_back, app.set_finish_bring_back
+        ), side="right")  # fmt: skip
         row = self._row(
             body, tr("Ask before creating a folder"),
             tr("When you type a folder that doesn’t exist, ask first. If this is off, it is "
                "created without asking."),
+            item="capture.ask",
         )  # fmt: skip
-        self.create_folder_switch = Switch(
-            row, app.themer, s, not app.is_prompt_hidden("create_folder"),
+        self.create_folder_switch = self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, not app.is_prompt_hidden("create_folder"),
             lambda value: app.set_prompt_hidden("create_folder", not value),
-        )  # fmt: skip
-        self.create_folder_switch.pack(side="right")
+        ), side="right")  # fmt: skip
 
     # -- window ----------------------------------------------------------------------
 
     def _build_window(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("Window"))
+        body = self._section(tr("Window"), "window")
         row = self._row(
             body, tr("Minimize to the system tray"),
             tr("The close button hides the window in the tray, an icon by the clock, instead of "
             "quitting; click the icon to bring the window back, or choose Quit in its menu. "
             "The minimize button still minimizes to the taskbar. Screenshots and captures that "
             "hide this window use the tray too."),
+            item="window.tray",
         )  # fmt: skip
-        Switch(
-            row, app.themer, s, bool(app.prefs.get("tray_minimize", False)),
+        self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, bool(app.prefs.get("tray_minimize", False)),
             lambda value: app.prefs.set("tray_minimize", bool(value)),
-        ).pack(side="right")  # fmt: skip
+        ), side="right")  # fmt: skip
 
     # -- shortcuts ------------------------------------------------------------------
 
     def _build_shortcuts(self) -> None:
         app, s = self.app, self.app.scale
         service = app.shortcuts
-        body = self._section(tr("Shortcuts"))
+        body = self._section(tr("Shortcuts"), "shortcuts")
         hint = (
             tr("They work in any program, also while this window is minimized or hidden. "
             "The screenshot shortcuts are on the Screenshot tab.")
         )
         if not service.available:
             hint += tr(" (Windows only.)")
-        row = self._row(body, tr("Use shortcuts anywhere"), hint)
-        self._shortcut_master = Switch(
-            row, app.themer, s, service.model.master_enabled(), self._on_shortcuts_master
-        )  # fmt: skip
-        self._shortcut_master.pack(side="right")
+        row = self._row(body, tr("Use shortcuts anywhere"), hint, item="shortcuts.anywhere")
+        self._shortcut_master = self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, service.model.master_enabled(), self._on_shortcuts_master
+        ), side="right")  # fmt: skip
         self._shortcut_buttons: dict[str, PillButton] = {}
         self._shortcut_notes: dict[str, tk.Label] = {}
         for action in SETTINGS_ACTIONS:
-            holder = app._frame(body)
-            holder.pack(fill="x")
-            line = self._row(holder, tr(action.label))
-            button = PillButton(
-                line, app.themer, s, "", lambda a=action.id: self._change_shortcut(a),
-                font=app.fonts.base, height=30, min_width=int(170 * s),
+            name = f"settings.shortcuts.{action.id.replace('.', '_')}"
+            holder = app.new_item(name, tr(action.label), body)
+            line = self._row(holder, tr(action.label), key=name.removeprefix("settings."))
+            self._shortcut_buttons[action.id] = self._control(line, "keys", lambda m, a=action.id: (
+                PillButton(m, app.themer, s, "", lambda: self._change_shortcut(a),
+                           font=app.fonts.base, height=30, min_width=int(170 * s))
+            ), side="right")  # fmt: skip
+            noted = app._frame(holder)  # shown only while there is something to say
+            note = app._words(
+                f"{name}.note", noted, "", {"anchor": "w"}, role="danger", font=app.fonts.small,
+                justify="left", wraplength=int(520 * s),
             )  # fmt: skip
-            button.pack(side="right")
-            self._shortcut_buttons[action.id] = button
-            self._shortcut_notes[action.id] = app._label(
-                holder, "", role="danger", font=app.fonts.small, justify="left",
-                wraplength=int(520 * s),
-            )  # fmt: skip
+            self._shortcut_notes[action.id] = app._shows_in(note, noted)
         footer = app._frame(body)
         footer.pack(fill="x", pady=(int(14 * s), 0))
-        PillButton(
-            footer, app.themer, s, tr("Reset all to defaults"), self._reset_shortcuts,
+        app._piece("settings.shortcuts.reset", footer, lambda m: PillButton(
+            m, app.themer, s, tr("Reset all to defaults"), self._reset_shortcuts,
             font=app.fonts.base, height=30,
-        ).pack(side="left")  # fmt: skip
+        ), side="left")  # fmt: skip
         self._refresh_shortcuts()
 
     def _refresh_shortcuts(self) -> None:
@@ -286,131 +410,117 @@ class SettingsPage(tk.Frame):
 
     def _build_backup(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("Backup"))
+        body = self._section(tr("Backup"), "backup")
         row = self._row(
             body, tr("Export or import settings"),
             tr("One file with your settings, custom profiles and shortcuts, for a new computer or "
             "a fresh install. Importing restarts the program."),
+            item="backup.export",
         )  # fmt: skip
-        PillButton(
-            row, app.themer, s, tr("Import…"), lambda: app.import_settings(self),
+        self._control(row, "import", lambda m: PillButton(
+            m, app.themer, s, tr("Import…"), lambda: app.import_settings(self),
             font=app.fonts.base, height=32,
-        ).pack(side="right")  # fmt: skip
-        PillButton(
-            row, app.themer, s, tr("Export…"), lambda: app.export_settings(self),
+        ), side="right")  # fmt: skip
+        self._control(row, "export", lambda m: PillButton(
+            m, app.themer, s, tr("Export…"), lambda: app.export_settings(self),
             font=app.fonts.base, height=32,
-        ).pack(side="right", padx=(0, int(8 * s)))  # fmt: skip
+        ), side="right", padx=(0, int(8 * s)))  # fmt: skip
 
     # -- sounds ---------------------------------------------------------------------
 
     def _build_sounds(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("Sounds"))
+        body = self._section(tr("Sounds"), "sounds")
         row = self._row(
             body, tr("Play notification sounds"),
             tr("Short sounds when a capture starts, pauses, resumes, finishes or fails, and when "
             "a PDF is ready."),
+            item="sounds.play",
         )  # fmt: skip
-        self.audio_switch = Switch(row, app.themer, s, app.audio_enabled, self._on_audio_toggled)
-        self.audio_switch.pack(side="right")
+        self.audio_switch = self._control(row, "switch", lambda m: Switch(
+            m, app.themer, s, app.audio_enabled, self._on_audio_toggled
+        ), side="right")  # fmt: skip
 
-        master = self.app._frame(body)
-        master.pack(fill="x", pady=(int(14 * s), 0))
-        self.app._label(master, tr("Master volume")).pack(side="left")
-        self.master_label = self.app._label(master, "", role="muted", font=app.fonts.small, width=5)
-        self.master_label.pack(side="right")
-        Slider(
-            master, app.themer, s, app.audio_settings.master_volume,
+        master = self.app._frame(
+            app.new_item("settings.sounds.volume", tr("Master volume"), body, top=14)
+        )
+        master.pack(fill="x")
+        app._words("settings.sounds.volume.text", master, tr("Master volume"), {"side": "left"})
+        self.master_label = app._words(
+            "settings.sounds.volume.value", master, "", {"side": "right"},
+            role="muted", font=app.fonts.small, width=5,
+        )  # fmt: skip
+        app._piece("settings.sounds.volume.slider", master, lambda m: Slider(
+            m, app.themer, s, app.audio_settings.master_volume,
             command=self._on_master, on_release=self._on_master_released, width=200,
-        ).pack(side="right")  # fmt: skip
+        ), side="right")  # fmt: skip
         self.master_label.configure(text=f"{app.audio_settings.master_volume}%")
 
-        self.app._label(
-            body, tr("Each notification"), role="muted", font=app.fonts.small
-        ).pack(anchor="w", pady=(int(14 * s), 0))  # fmt: skip
+        app._words(
+            "settings.sounds.each", body, tr("Each notification"),
+            {"anchor": "w", "pady": (int(14 * s), 0)}, role="muted", font=app.fonts.small,
+        )  # fmt: skip
         self.event_labels: dict[SoundEvent, tk.Label] = {}
         for event, label in EVENT_LABELS.items():
             label = tr(label)
             item = app.audio_settings.event(event)
-            line = self.app._frame(body)
-            line.pack(fill="x", pady=(int(8 * s), 0))
-            Switch(
-                line, app.themer, s, item.enabled,
-                lambda value, e=event: self._on_event_toggled(e, value),
-            ).pack(side="left")  # fmt: skip
-            self.app._label(line, label, font=app.fonts.base).pack(side="left", padx=(10, 0))
-            value_label = self.app._label(
-                line, f"{item.volume}%", role="muted", font=app.fonts.small, width=5
+            box = app.new_item(f"settings.sounds.{event.name.lower()}", label, body, top=8)
+            line = self.app._frame(box)
+            line.pack(fill="x")
+            name = f"settings.sounds.{event.name.lower()}"
+            app._piece(f"{name}.switch", line, lambda m, e=event, it=item: Switch(
+                m, app.themer, s, it.enabled,
+                lambda value: self._on_event_toggled(e, value),
+            ), side="left")  # fmt: skip
+            app._words(f"{name}.text", line, label, {"side": "left", "padx": (10, 0)},
+                       font=app.fonts.base)  # fmt: skip
+            self.event_labels[event] = app._words(
+                f"{name}.value", line, f"{item.volume}%", {"side": "right"},
+                role="muted", font=app.fonts.small, width=5,
             )  # fmt: skip
-            value_label.pack(side="right")
-            self.event_labels[event] = value_label
-            Slider(
-                line, app.themer, s, item.volume,
-                command=lambda v, e=event: self._on_event_volume(e, v),
-                on_release=lambda v, e=event: self._on_event_released(e),
+            app._piece(f"{name}.slider", line, lambda m, e=event, it=item: Slider(
+                m, app.themer, s, it.volume,
+                command=lambda v: self._on_event_volume(e, v),
+                on_release=lambda v: self._on_event_released(e),
                 width=150,
-            ).pack(side="right")  # fmt: skip
-            source = self.app._frame(body)
+            ), side="right")  # fmt: skip
+            source = self.app._frame(box)
             source.pack(fill="x", pady=(int(2 * s), 0), padx=(int(50 * s), 0))
-            custom_count = len(app.audio.library.classify(event)[0])
-            Segmented(
-                source, app.themer, s, [("default", tr("Default")), ("custom", tr("Custom"))],
-                "custom" if item.use_custom else "default",
-                lambda value, e=event: self._on_event_source(e, value), app.fonts.small, height=26,
-            ).pack(side="left")  # fmt: skip
+            custom_count = len(app.audio.library.playable(event))
+            app._piece(f"{name}.source", source, lambda m, e=event, it=item: Segmented(
+                m, app.themer, s, [("default", tr("Default")), ("custom", tr("Custom"))],
+                "custom" if it.use_custom else "default",
+                lambda value: self._on_event_source(e, value), app.fonts.small, height=26,
+            ), side="left")  # fmt: skip
             note = (
                 tr("{count} custom files", count=custom_count)
                 if custom_count
                 else tr("no custom files: the default plays")
             )
-            self.app._label(source, note, role="muted", font=app.fonts.small).pack(
-                side="left", padx=(10, 0)
-            )  # fmt: skip
+            app._words(f"{name}.note", source, note, {"side": "left", "padx": (10, 0)},
+                       role="muted", font=app.fonts.small)  # fmt: skip
 
-        self.app._label(
-            body,
+        app._words(
+            "settings.sounds.own", body,
             tr("Your own sounds: put audio files in the folder named after an event. They replace "
             "that event’s default sound and play in alphabetical order. A new event interrupts "
             "the previous sound."),
+            {"anchor": "w", "pady": (int(14 * s), 0)},
             role="muted", font=app.fonts.small, justify="left", wraplength=int(480 * s),
-        ).pack(anchor="w", pady=(int(14 * s), 0))  # fmt: skip
+        )  # fmt: skip
         folder_row = self.app._frame(body)
         folder_row.pack(fill="x", pady=(int(8 * s), 0))
         self.folder_var = tk.StringVar(value=str(app.audio.custom_root))
         entry = ttk.Entry(
-            folder_row, textvariable=self.folder_var, state="readonly", style="Field.TEntry",
+            stage(folder_row), textvariable=self.folder_var, state="readonly", style="Field.TEntry",
             font=app.fonts.small,
         )  # fmt: skip
-        entry.pack(side="left", fill="x", expand=True)
-        PillButton(
-            folder_row, app.themer, s, tr("Open folder"), self._open_custom_folder,
+        app.free.add("settings.sounds.folder.box", entry, folder_row,
+                     side="left", fill="x", expand=True)  # fmt: skip
+        app._piece("settings.sounds.folder.open", folder_row, lambda m: PillButton(
+            m, app.themer, s, tr("Open folder"), self._open_custom_folder,
             font=app.fonts.base, height=32,
-        ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
-
-        row = self._row(
-            body, tr("Offer additional audio support"),
-            tr("Ask about installing MP3/FLAC support when a custom sound needs it."),
-        )  # fmt: skip
-        Switch(
-            row, app.themer, s, not app.is_prompt_hidden("unsupported_audio"),
-            self._on_prompt_toggled,
-        ).pack(side="right")  # fmt: skip
-
-        self.support_label = self.app._label(
-            body, "", font=app.fonts.small, justify="left", wraplength=int(480 * s)
-        )  # fmt: skip
-        self.support_label.pack(anchor="w", pady=(int(16 * s), 0))
-        buttons = self.app._frame(body)
-        buttons.pack(fill="x", pady=(int(8 * s), 0))
-        self.install_button = PillButton(
-            buttons, app.themer, s, tr("Install additional audio support"), self._on_install,
-            font=app.fonts.base,
-        )  # fmt: skip
-        self.install_button.pack(side="left")
-        PillButton(
-            buttons, app.themer, s, tr("Manual installation instructions"), self._on_manual,
-            font=app.fonts.base,
-        ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
+        ), side="left", padx=(int(8 * s), 0))  # fmt: skip
 
     def _on_master(self, value: int) -> None:
         self.app.set_audio_master(value, persist=False)
@@ -423,9 +533,6 @@ class SettingsPage(tk.Frame):
     def _on_event_source(self, event: SoundEvent, value: str) -> None:
         self.app.set_audio_event(event, use_custom=(value == "custom"))
         self.app.audio.notify(event)  # lets you hear which one is now chosen
-
-    def _on_prompt_toggled(self, value: bool) -> None:
-        self.app.set_prompt_hidden("unsupported_audio", not value)
 
     def _on_event_toggled(self, event: SoundEvent, value: bool) -> None:
         self.app.set_audio_event(event, enabled=value)
@@ -444,58 +551,31 @@ class SettingsPage(tk.Frame):
     def _open_custom_folder(self) -> None:
         open_folder(self.app.audio.custom_root)
 
-    def refresh(self) -> None:
-        """Update the additional-audio-support status line and button."""
-        status = self.app.audio.support.check()
-        if status.available:
-            self.support_label.configure(
-                text=tr(
-                "Additional audio support: installed (miniaudio {version}). "
-                "MP3, FLAC and OGG files can be used.", version=status.version,
-            ),
-                fg=self.app.themer.p["ok"],
-            )  # fmt: skip
-            self.install_button.set_text(tr("Additional audio support installed"))
-            self.install_button.set_enabled(False)
-        else:
-            self.support_label.configure(
-                text=tr("Additional audio support: not installed. WAV files work without it; "
-                "install it to use MP3, FLAC and OGG files."),
-                fg=self.app.themer.p["muted"],
-            )  # fmt: skip
-            self.install_button.set_text(tr("Install additional audio support"))
-            self.install_button.set_enabled(True)
-
-    def _on_install(self) -> None:
-        self.app.confirm_and_install_audio_support(parent=self, on_finished=self.refresh)
-
-    def _on_manual(self) -> None:
-        self.app.show_manual_audio_instructions()
-
     # -- storage --------------------------------------------------------------------
 
     def _build_storage(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("Temporary files"))
-        self.app._label(
-            body,
+        body = self._section(tr("Temporary files"), "temporary")
+        app._words(
+            "settings.temporary.intro", body,
             tr("BookScreenshot keeps everything inside its own folder. Reduced-volume copies of "
             "sounds are cached in the cache folder; nothing is written elsewhere."),
+            {"anchor": "w", "pady": (int(6 * s), 0)},
             role="muted", font=app.fonts.small, justify="left", wraplength=int(480 * s),
-        ).pack(anchor="w", pady=(int(6 * s), 0))  # fmt: skip
-        self.storage_label = self.app._label(body, "", font=app.fonts.small, justify="left")
-        self.storage_label.pack(anchor="w", pady=(int(10 * s), 0))
+        )  # fmt: skip
+        self.storage_label = app._words(
+            "settings.temporary.sizes", body, "", {"anchor": "w", "pady": (int(10 * s), 0)},
+            font=app.fonts.small, justify="left",
+        )  # fmt: skip
         row = self.app._frame(body)
         row.pack(fill="x", pady=(int(8 * s), 0))
-        PillButton(
-            row, app.themer, s, tr(
-                "Clear audio cache"
-            ), self._clear_audio_cache, font=app.fonts.base  # fmt: skip
-        ).pack(side="left")  # fmt: skip
-        PillButton(
-            row, app.themer, s, tr("Clear other temporary files"), self._clear_other_temp,
-            font=app.fonts.base,
-        ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
+        for name, text, command, gap in (
+            ("audio", tr("Clear audio cache"), self._clear_audio_cache, 0),
+            ("other", tr("Clear other temporary files"), self._clear_other_temp, 8),
+        ):
+            app._piece(f"settings.temporary.{name}", row, lambda m, t=text, c=command: PillButton(
+                m, app.themer, s, t, c, font=app.fonts.base
+            ), side="left", padx=(int(gap * s), 0))  # fmt: skip
         self._update_storage()
 
     @staticmethod
@@ -527,39 +607,44 @@ class SettingsPage(tk.Frame):
 
     def _build_about(self) -> None:
         app, s = self.app, self.app.scale
-        body = self._section(tr("About"))
+        body = self._section(tr("About"), "about")
         joiner = "\n" if is_rtl() else " · "  # a date after Latin text would split
-        app._label(
-            body, f"{display_version()}{joiner}{_release_date()}", font=app.fonts.bold,
-            justify="left",
-        ).pack(anchor="w", pady=(int(10 * s), 0))  # fmt: skip
-        app._label(body, tr(DESCRIPTION), role="muted", font=app.fonts.small).pack(anchor="w")
+        app._words(
+            "settings.about.version", body, f"{display_version()}{joiner}{_release_date()}",
+            {"anchor": "w", "pady": (int(10 * s), 0)}, font=app.fonts.bold, justify="left",
+        )  # fmt: skip
+        app._words("settings.about.description", body, tr(DESCRIPTION), {"anchor": "w"},
+                   role="muted", font=app.fonts.small)  # fmt: skip
         table = app._frame(body)
         table.pack(anchor="w")
-        for index, (title, text, url) in enumerate((
-            (tr("Source code"), "github.com/RootlessMind/BookScreenshot", REPO_URL),
-            (tr("Downloads"), tr("Releases on GitHub"), RELEASES_URL),
-            (tr("Report a problem"), tr("Open an issue on GitHub"), ISSUES_URL),
-            (tr("License"), LICENSE_NAME, None),
-            (tr("Copyright"), COPYRIGHT.removeprefix("Copyright "), None),
+        for index, (name, title, text, url) in enumerate((
+            ("source", tr("Source code"), "github.com/RootlessMind/BookScreenshot", REPO_URL),
+            ("downloads", tr("Downloads"), tr("Releases on GitHub"), RELEASES_URL),
+            ("report", tr("Report a problem"), tr("Open an issue on GitHub"), ISSUES_URL),
+            ("license", tr("License"), LICENSE_NAME, None),
+            ("copyright", tr("Copyright"), COPYRIGHT.removeprefix("Copyright "), None),
         )):  # fmt: skip
             gap = (int(10 * s), 0)
-            app._label(table, title, role="muted").grid(
-                row=index, column=0, sticky="w", padx=(0, int(32 * s)), pady=gap
-            )
+            caption = app._frame(table)
+            caption.grid(row=index, column=0, sticky="w", padx=(0, int(32 * s)), pady=gap)
+            app._words(f"settings.about.{name}.label", caption, title, role="muted")
             cell = app._frame(table)
             cell.grid(row=index, column=1, sticky="w", pady=gap)
+            page = stage(cell)
             if url and url.endswith(text):  # the address itself: select it to copy it
-                link = LinkField(cell, app, url, text=text, bg="surface", in_row=True)
+                link = LinkField(page, app, url, text=text, bg="surface", in_row=True)
             elif url:
-                link = app._label(cell, text, role="accent", font=app.fonts.base)
+                link = app._label(page, text, role="accent", font=app.fonts.base)
                 link.configure(cursor="hand2")
                 link.bind("<Button-1>", lambda _e, u=url: self.open_link(u))
             else:
-                link = app._label(cell, text)
-            link.pack(side="left")
+                link = app._label(page, text)
+            app.free.add(f"settings.about.{name}.value", link, cell, side="left")
             if url and not url.endswith(text):  # a caption that hides the address
-                CopyIcon(cell, app.themer, s, url).pack(side="left", padx=(int(8 * s), 0))
+                app.free.add(
+                    f"settings.about.{name}.copy", CopyIcon(page, app.themer, s, url), cell,
+                    side="left", padx=(int(8 * s), 0),
+                )  # fmt: skip
 
     def open_link(self, url: str) -> None:
         """Open a web address in the person's browser."""
@@ -572,21 +657,21 @@ class InstallDialog(tk.Toplevel):
     def __init__(
         self,
         app: App,
-        on_finished=None,
         *,
-        title: str = "Install additional audio support",
-        work=None,
+        title: str,
+        work,
         on_closed=None,
+        on_cancel=None,
         parent: tk.Misc | None = None,
     ):
         """Progress window for a background job.
 
-        `work(progress)` returns an `InstallResult`; without it the optional audio component is
-        installed. `on_closed(ok)` runs when the window is closed after the job finished.
+        `work(progress)` returns an `InstallResult`. `on_closed(ok)` runs when the window is
+        closed after the job finished.
+        `on_cancel()`, if given, adds a Cancel button that asks the job to stop.
         """
         super().__init__(parent or app.root)
         self.app = app
-        self.on_finished = on_finished
         self.on_closed = on_closed
         self._work_function = work
         self._queue: queue.Queue = queue.Queue()
@@ -612,6 +697,14 @@ class InstallDialog(tk.Toplevel):
             body, app.themer, s, tr("Close"), self.destroy, kind="primary", font=app.fonts.bold,
             parent_bg="bg", min_width=96,
         )  # fmt: skip
+        self._on_cancel = on_cancel
+        self.cancel_button = None
+        if on_cancel is not None:
+            self.cancel_button = PillButton(
+                body, app.themer, s, tr("Cancel"), self._cancel, font=app.fonts.base,
+                parent_bg="bg", min_width=96,
+            )  # fmt: skip
+            self.cancel_button.pack(anchor="e", pady=(int(16 * s), 0))
         self.protocol("WM_DELETE_WINDOW", self._close_if_finished)
         self._finished = False
         self.update_idletasks()
@@ -631,14 +724,17 @@ class InstallDialog(tk.Toplevel):
     def _work(self) -> None:
         try:
             report = lambda m, f: self._queue.put(("progress", m, f))  # noqa: E731
-            if self._work_function is not None:
-                result = self._work_function(report)
-            else:
-                result = installer.install_optional_audio(self.app.audio.support, report)
+            result = self._work_function(report)
         except Exception as exc:  # defensive: the installer already catches its own errors
-            LOGGER.exception("Audio support installation crashed")
-            result = installer.InstallResult(False, tr("Installation failed: {error}", error=exc))
+            LOGGER.exception("Background job crashed")
+            result = InstallResult(False, tr("Installation failed: {error}", error=exc))
         self._queue.put(("done", result))
+
+    def _cancel(self) -> None:
+        if self._on_cancel is not None and self.cancel_button is not None:
+            self.cancel_button.set_enabled(False)
+            self.status.configure(text=tr("Canceling…"))
+            self._on_cancel()
 
     def _poll(self) -> None:
         try:
@@ -658,9 +754,11 @@ class InstallDialog(tk.Toplevel):
             return
         self.after(80, self._poll)
 
-    def _show_result(self, result: installer.InstallResult) -> None:
+    def _show_result(self, result: InstallResult) -> None:
         self._finished = True
         self._result_ok = result.ok
+        if self.cancel_button is not None:
+            self.cancel_button.pack_forget()
         self.app.themer.hook(self._recolor_status)
         self.bar.configure(value=100 if result.ok else 0)
         self.status.configure(
@@ -671,10 +769,6 @@ class InstallDialog(tk.Toplevel):
         self.bind("<Return>", lambda _e: self.destroy())
         self.bind("<Escape>", lambda _e: self.destroy())
         self.bind("<Destroy>", self._on_destroy)
-        if self.on_finished:
-            self.on_finished()
-        if self._work_function is None:
-            self.app.after_audio_support_changed(result.ok)
 
     def _recolor_status(self, palette: dict[str, str]) -> None:
         self.status.configure(fg=palette["ok" if self._result_ok else "danger"])

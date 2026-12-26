@@ -12,7 +12,7 @@ from tkinter import ttk
 from typing import TYPE_CHECKING
 
 from ..i18n import is_rtl, mirror, tr
-from .widgets import PillButton, Switch, bring_to_front, set_dark_titlebar
+from .widgets import PillButton, ScrollFrame, Switch, bring_to_front, set_dark_titlebar
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import App
@@ -101,6 +101,7 @@ class Dialog(tk.Toplevel):
         checkbox: str | None = None,
         parent: tk.Misc | None = None,
         links: list[tuple[str, str]] | None = None,
+        entries: list[tuple[str, str, str]] | None = None,  # (name, detail, address), scrolls
     ):
         host = parent.winfo_toplevel() if parent is not None else app.root
         super().__init__(host)
@@ -140,6 +141,23 @@ class Dialog(tk.Toplevel):
                 name.grid(row=line, column=0, sticky="w", padx=(0, int(12 * s)))
                 field = LinkField(grid, app, url)
                 field.grid(row=line, column=1, sticky="w")
+                self.links.append(field)
+
+        if entries:
+            holder = ScrollFrame(body, app.themer)
+            holder.pack(fill="x", pady=(int(14 * s), 0))
+            holder.canvas.configure(width=wrap, height=int(200 * s))
+            for name, detail, url in entries:
+                entry = tk.Frame(holder.inner)
+                app.themer.track(entry, bg="bg")
+                entry.pack(fill="x", pady=(0, int(10 * s)))
+                app._label(entry, name, bg="bg", font=app.fonts.bold).pack(anchor="w")
+                app._label(
+                    entry, detail, role="muted", bg="bg", font=app.fonts.small,
+                    justify="left", wraplength=wrap - int(20 * s),
+                ).pack(anchor="w")  # fmt: skip
+                field = LinkField(entry, app, url)
+                field.pack(anchor="w")
                 self.links.append(field)
 
         if text is not None:

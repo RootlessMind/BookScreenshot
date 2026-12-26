@@ -8,6 +8,7 @@ left over from an earlier theme.
 from __future__ import annotations
 
 import tkinter as tk
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from tkinter import ttk
@@ -33,6 +34,15 @@ class Dropdown(tk.Canvas):
     SEPARATOR_HEIGHT = 12
     MAX_HEIGHT = 440
     MIN_LIST_WIDTH = 200
+    _open_lists: weakref.WeakSet = weakref.WeakSet()
+
+    @classmethod
+    def close_all(cls) -> None:
+        for box in list(cls._open_lists):
+            try:
+                box.close()
+            except tk.TclError:  # its window is already gone
+                pass
 
     def __init__(
         self,
@@ -180,6 +190,7 @@ class Dropdown(tk.Canvas):
             bar.pack(side="right", fill="y", padx=(0, 1), pady=1)
         scroll.pack(side="left", fill="both", expand=True, padx=1, pady=1)
         self._popup, self._list = popup, scroll
+        self._open_lists.add(self)
         self._hover = self.selected if self._selectable(self.selected or 0) else None
         self._draw_rows(width)
 

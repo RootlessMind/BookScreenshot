@@ -16,6 +16,8 @@ from ..i18n import tr
 from ..screenshots import clipboard, output, screens, windows
 from ..screenshots.modes import WINDOW_MODES, After, Mode, after_for
 from . import space_prompt
+from .dropdown import Dropdown
+from .ocr_after import read_screenshot
 from .picker import RegionPicker, WindowPicker
 from .rtl_draw import UiLabel
 from .shot_editor import AfterShotDialog, ScreenshotEditor
@@ -36,6 +38,8 @@ class ScreenshotController:
     def __init__(self, app: App):
         self.app = app
         self.busy = False
+        self.read_text = False  # OCR each saved screenshot
+        self.read_options: dict = {"formats": ("md",), "visual_order": False, "keep": False}
         self.last_path: Path | None = None
         self.last_ok = False  # did the last save or copy work?
         self.listeners: list[Status] = []
@@ -119,9 +123,11 @@ class ScreenshotController:
         self.busy = True
         self._restore = restore
         root = self.app.root
-        hide = self.hide_app()
-        self._was_visible = root.state() == "normal"
+        # choosing a window: this one stays where it is, so that it can be chosen too
+        hide = self.hide_app() and mode not in WINDOW_MODES
+        self._was_visible = root.state() in ("normal", "zoomed")
         if hide and self._was_visible:
+            Dropdown.close_all()  # an open list would stay on the screen by itself
             self.app.hide_window()
         delay = HIDE_SETTLE_MS if hide and self._was_visible else SHORT_SETTLE_MS
         root.after(delay, lambda: self._run(mode))
@@ -148,14 +154,16 @@ class ScreenshotController:
                 )
             elif mode is Mode.REGION:
                 self._frozen, self._frozen_origin = screens.grab(bounds), (bounds[0], bounds[1])
+                Dropdown.close_all()  # after the picture was taken, so it may show in it
                 RegionPicker(self.app, self._frozen, self._frozen_origin, self._region_chosen)
             else:  # WINDOW, CONTENT
                 self._frozen, self._frozen_origin = screens.grab(bounds), (bounds[0], bounds[1])
-                found = windows.list_windows(skip_titles=(self.app.root.title(),))
+                found = windows.list_windows()
                 if not found:
                     self._fail(tr("No windows were found to choose from."))
                     return
                 self._pending_mode = mode
+                Dropdown.close_all()
                 WindowPicker(
                     self.app, self._frozen, self._frozen_origin, found, mode is Mode.CONTENT,
                     self._window_chosen,
@@ -246,6 +254,7 @@ class ScreenshotController:
                 pass
 
     def _deliver(self, image: Image.Image, mode: Mode) -> None:
+        Dropdown.close_all()
         self._bring_window_back()
         action = self.after_choice(mode)
         if action is After.SAVE:
@@ -293,6 +302,7 @@ class ScreenshotController:
         message = tr('Saved {name}', name=path.name)
         self.last_ok = True
         self.notify(message, path)
+        self._read(path)
         return message
 
     def save_as(self, image: Image.Image, parent: tk.Misc) -> str | None:
@@ -325,7 +335,12 @@ class ScreenshotController:
         message = tr('Saved {name}', name=path.name)
         self.last_ok = True
         self.notify(message, path)
+        self._read(path)
         return message
+
+    def _read(self, path: Path) -> None:
+        if self.read_text:
+            self.app.root.after(400, lambda: read_screenshot(self.app, path))
 
     def copy(self, image: Image.Image) -> str:
         self.last_ok = False

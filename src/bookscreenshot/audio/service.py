@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import logging
 import shutil
 import sys
-import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,7 +21,6 @@ from .backend import (
 from .events import SoundEvent
 from .library import SoundLibrary
 from .manager import AudioManager
-from .optional import OptionalAudioSupport, managed_packages_dir
 from .settings import AudioSettings
 
 LOGGER = logging.getLogger("bookscreenshot.audio")
@@ -68,22 +67,17 @@ class AudioService:
     def __init__(
         self,
         base: Path,
-        modules_dir: Path,
         enabled: Callable[[], bool] = lambda: False,
         backend: PlaybackBackend | None = None,
         default_dir: Path | None = None,
         settings: Callable[[], AudioSettings] | None = None,
     ):
         self.base = Path(base)
-        self._support_notice = threading.Event()
         if default_dir is None:
             ensure_default_sounds(self.base)
-        self.support = OptionalAudioSupport(managed_packages_dir(modules_dir))
-        self.support.activate()
         self.library = SoundLibrary(
             default_dir or find_default_sounds_dir(self.base),
             self.base / "sounds" / "user_custom",
-            extra_formats_available=lambda: self.support.available,
         )
         self._enabled = enabled
         self.cache_dir = self.base / "cache" / "audio"  # inside the app folder: stays portable
@@ -94,14 +88,15 @@ class AudioService:
             except Exception:  # not Windows
                 LOGGER.info("winsound is not available on this system")
             mini = MiniaudioBackend(lambda: importlib.import_module("miniaudio"))
-            backend = HybridBackend(mini, win, lambda: self.support.available)
+            backend = HybridBackend(
+                mini, win, lambda: importlib.util.find_spec("miniaudio") is not None
+            )
         current = settings or AudioSettings
         self.manager = AudioManager(
             self.library, backend, enabled,
             event_enabled=lambda event: current().is_enabled(event),
             volume=lambda event: current().volume_for(event),
             use_custom=lambda event: current().uses_custom(event),
-            on_needs_support=lambda _files: self._support_notice.set(),
         )  # fmt: skip
         try:
             self.library.ensure_user_dirs()
@@ -119,13 +114,6 @@ class AudioService:
         """Delete cached reduced-volume copies. Returns (files, bytes freed)."""
         self.manager.stop()
         return clear_directory(self.cache_dir)
-
-    def take_support_notice(self) -> bool:
-        """True once after a custom file needing additional support was met while playing."""
-        if self._support_notice.is_set():
-            self._support_notice.clear()
-            return True
-        return False
 
     def notify(self, event: SoundEvent) -> None:
         self.manager.notify(event)

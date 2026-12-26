@@ -20,6 +20,7 @@ class TabBar(tk.Frame):
         fonts: Fonts,
         items: list[tuple[str, str]],
         on_select: Callable[[str], None],
+        piece: Callable | None = None,  # makes a tab draggable
     ):
         super().__init__(parent, bd=0, highlightthickness=0)
         self.themer = themer
@@ -34,10 +35,22 @@ class TabBar(tk.Frame):
         row = tk.Frame(self, bd=0, highlightthickness=0)
         themer.track(row, bg="bg")
         row.pack(fill="x")
+        self._row = row
+        self._place = {"side": "left", "padx": (0, int(6 * scale))}
+        self._holders: dict[str, tk.Misc] = {}
         for key, text in items:
-            cell = tk.Frame(row, bd=0, highlightthickness=0, cursor="hand2")
+            holder = tk.Frame(row, bd=0, highlightthickness=0) if piece else None
+            cell = tk.Frame(
+                parent if piece else row, bd=0, highlightthickness=0, cursor="hand2"
+            )  # fmt: skip
             themer.track(cell, bg="bg")
-            cell.pack(side="left", padx=(0, int(6 * scale)))
+            if holder is not None:
+                themer.track(holder, bg="bg")
+                holder.pack(side="left", padx=(0, int(6 * scale)))
+                piece(f"header.tab.{key}", cell, holder)
+            else:
+                cell.pack(side="left", padx=(0, int(6 * scale)))
+            self._holders[key] = holder or cell
             label = UiLabel(
                 cell, text=text, font=fonts.base, bd=0,
                 padx=int(14 * scale), pady=int(7 * scale),
@@ -61,6 +74,17 @@ class TabBar(tk.Frame):
     def set_active(self, key: str) -> None:
         self.active = key
         self.repaint()
+
+    def show_only(self, keys: list[str]) -> None:
+        """Show these tabs, in their usual order (`keys` is already in that order)."""
+        packed = self._row.pack_slaves()
+        if packed:  # the side and spacing as they are now, mirrored for right-to-left
+            info = packed[0].pack_info()
+            self._place = {"side": info["side"], "padx": info["padx"]}
+        for cell in packed:
+            cell.pack_forget()
+        for key in keys:
+            self._holders[key].pack(**self._place)
 
     def set_label(self, key: str, text: str) -> None:
         if key in self._labels:

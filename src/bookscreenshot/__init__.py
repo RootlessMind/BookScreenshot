@@ -1,11 +1,12 @@
 """BookScreenshot application package."""
 
 APP_NAME = "BookScreenshot"
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __phase__ = ""  # "RC1" and so on for a release candidate; empty for a final release
-RELEASE_DATE = "December 19, 2026"  # the same day as in CHANGELOG.md
+RELEASE_DATE = "December 26, 2026"  # the same day as in CHANGELOG.md
 DESCRIPTION = "Capture book pages from a reader and turn them into a PDF."
 REPO_URL = "https://github.com/RootlessMind/BookScreenshot"
+WIKI_URL = REPO_URL + "/wiki"
 ISSUES_URL = REPO_URL + "/issues"
 RELEASES_URL = REPO_URL + "/releases"
 LICENSE_NAME = "MIT License"

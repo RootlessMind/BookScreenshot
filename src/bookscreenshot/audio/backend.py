@@ -1,6 +1,6 @@
 """Playback backends.
 
-* With the optional `miniaudio` package every file (WAV, MP3, FLAC, OGG) is *streamed* to the
+* With the `miniaudio` package every file (WAV, MP3, FLAC, OGG) is *streamed* to the
   sound card in small chunks, like an ordinary player: no temporary files, and memory use
   stays tiny however long the file is. Volume is applied to each chunk as it plays.
 * Without it, WAV files are played by the built-in `winsound` module (no dependencies).
@@ -163,7 +163,7 @@ class WinsoundBackend:
 
     def prepare(self, path: Path, volume: float = 1.0) -> Prepared:
         if path.suffix.lower() != ".wav":
-            raise AudioFileError(f"{path.name} needs additional audio support.")
+            raise AudioFileError(f"{path.name} cannot be played without miniaudio.")
         duration = wav_duration(path)
         if volume < 0.999:
             try:

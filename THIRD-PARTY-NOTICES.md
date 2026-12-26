@@ -20,6 +20,10 @@ its own license. The full license texts are in the `licenses` folder of the rele
 | pikepdf (includes qpdf) | MPL 2.0 (qpdf: Apache 2.0) | https://github.com/pikepdf/pikepdf |
 | lxml | BSD | https://github.com/lxml/lxml |
 | packaging | Apache 2.0 or BSD | https://github.com/pypa/packaging |
+| pypdf | BSD 3-Clause | https://github.com/py-pdf/pypdf |
+| miniaudio (includes the miniaudio C library and its decoders: public domain or MIT No Attribution) | MIT | https://github.com/irmen/pyminiaudio |
+| cffi | MIT No Attribution | https://github.com/python-cffi/cffi |
+| pycparser | BSD 3-Clause | https://github.com/eliben/pycparser |
 
 The default notification sounds are CC0 (see `sounds/default/LICENSE.txt`).
 
@@ -29,10 +33,11 @@ of BookScreenshot is public.
 
 ## Optional downloads
 
-These are not part of the release. BookScreenshot downloads them from PyPI only if you accept.
+These are not part of the release. BookScreenshot downloads them only if you accept (OCR module).
 
 | Component | Used for | License |
 |---|---|---|
-| pypdf | Watermarking an existing PDF | [BSD 3-Clause](https://github.com/py-pdf/pypdf/blob/main/LICENSE) |
-| miniaudio | MP3, FLAC and OGG sounds | [MIT](https://github.com/irmen/pyminiaudio/blob/master/LICENSE) |
-| cffi | Needed by miniaudio | [MIT No Attribution](https://github.com/python-cffi/cffi/blob/main/LICENSE) |
+| ketab-ocr | Reading the text of captured pages (OCR module) | [Apache 2.0](https://github.com/iw4p/ketab-ocr/blob/main/LICENSE) |
+| ketab-ocr models | Used by ketab-ocr, downloaded from Hugging Face | [see the model page](https://huggingface.co/iw4p/ketab-ocr) |
+| NumPy, ONNX Runtime, OpenCV (headless), fontTools, pyclipper, pypdfium2, protobuf, flatbuffers | Needed by ketab-ocr | BSD, MIT, Apache 2.0 and similar; each package carries its own license |
+| Vazirmatn | Persian font put inside EPUB files made by the OCR module | [SIL Open Font License 1.1](https://github.com/rastikerdar/vazirmatn/blob/master/OFL.txt) |

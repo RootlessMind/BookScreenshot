@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,7 +12,7 @@ LOGGER = logging.getLogger("bookscreenshot.audio")
 
 # Played by the built-in winsound backend.
 BUILTIN_EXTENSIONS = (".wav",)
-# Decoded by the optional miniaudio package (verified: miniaudio 1.73).
+# Decoded by the miniaudio package (verified: miniaudio 1.73).
 EXTRA_EXTENSIONS = (".mp3", ".flac", ".ogg")
 
 
@@ -23,7 +22,6 @@ class Resolution:
 
     files: list[Path] = field(default_factory=list)
     from_custom: bool = False
-    needs_support: list[Path] = field(default_factory=list)
 
 
 def _sort_key(path: Path) -> tuple[str, str]:
@@ -31,15 +29,9 @@ def _sort_key(path: Path) -> tuple[str, str]:
 
 
 class SoundLibrary:
-    def __init__(
-        self,
-        default_dir: Path,
-        custom_dir: Path,
-        extra_formats_available: Callable[[], bool] = lambda: False,
-    ):
+    def __init__(self, default_dir: Path, custom_dir: Path):
         self.default_dir = Path(default_dir)
         self.custom_dir = Path(custom_dir)
-        self._extra_available = extra_formats_available
 
     # -- folders --------------------------------------------------------------
 
@@ -69,41 +61,21 @@ class SoundLibrary:
             LOGGER.warning("Could not read %s", folder, exc_info=True)
             return []
 
-    def classify(self, event: SoundEvent) -> tuple[list[Path], list[Path]]:
-        """Return (playable custom files, files that need additional audio support)."""
-        extra = self._extra_available()
-        playable: list[Path] = []
-        needs_support: list[Path] = []
-        for path in self._custom_candidates(event):
-            suffix = path.suffix.lower()
-            if suffix in BUILTIN_EXTENSIONS or (extra and suffix in EXTRA_EXTENSIONS):
-                playable.append(path)
-            elif suffix in EXTRA_EXTENSIONS:
-                needs_support.append(path)
-            # anything else is not an audio format we know: ignored
-        return playable, needs_support
+    def playable(self, event: SoundEvent) -> list[Path]:
+        """The custom files of an event that are audio files we know."""
+        known = BUILTIN_EXTENSIONS + EXTRA_EXTENSIONS
+        return [p for p in self._custom_candidates(event) if p.suffix.lower() in known]
 
     def resolve(self, event: SoundEvent, use_custom: bool = True) -> Resolution:
         """Custom files replace the default completely; defaults and custom never mix.
 
         With `use_custom=False` the default sound is used even if custom files exist.
         """
-        playable, needs_support = self.classify(event)
-        if not use_custom:
-            playable = []
+        playable = self.playable(event) if use_custom else []
         if playable:
-            return Resolution(playable, True, needs_support)
+            return Resolution(playable, True)
         default = self.default_file(event)
         files = [default] if default.is_file() else []
         if not files:
             LOGGER.warning("Default sound is missing: %s", default)
-        return Resolution(files, False, needs_support)
-
-    def scan_needing_support(self) -> dict[SoundEvent, list[Path]]:
-        """Custom files that cannot be played until additional audio support is installed."""
-        found: dict[SoundEvent, list[Path]] = {}
-        for event in SoundEvent:
-            _playable, needs_support = self.classify(event)
-            if needs_support:
-                found[event] = needs_support
-        return found
+        return Resolution(files, False)
