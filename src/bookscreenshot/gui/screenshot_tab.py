@@ -20,12 +20,14 @@ from ..screenshots.modes import (
     WINDOW_MODES,
     Mode,
 )
+from . import ocr_after
 from .dropdown import ITEM, Dropdown, DropdownRow
+from .free_move import stage
 from .fs import open_folder
 from .path_box import PathBox
 from .rtl_draw import UiLabel
 from .shortcut_dialog import ShortcutDialog
-from .widgets import Card, PillButton, ScrollFrame, Segmented, Switch
+from .widgets import PillButton, ScrollFrame, Segmented, Switch
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import App
@@ -113,6 +115,7 @@ class ScreenshotPage(tk.Frame):
         bar = app._frame(self, bg="bg")
         bar.pack(side="bottom", fill="x", padx=int(28 * s), pady=(0, int(10 * s)))
         scroller = ScrollFrame(self, app.themer)
+        app.free.add_scrollbar(scroller, "scrollbar.screenshot")
         scroller.pack(
             fill="both", expand=True, padx=(int(28 * s), int(18 * s)), pady=(int(4 * s), int(8 * s))
         )  # fmt: skip
@@ -120,8 +123,11 @@ class ScreenshotPage(tk.Frame):
         gap_right = int(10 * s)  # room beside the scroll bar
 
         # -- the ways to take a screenshot
-        card = Card(outer, app.themer, s, pad=16)
-        card.pack(fill="x", padx=(0, gap_right))
+        card, card_moved = app.new_card("screenshot", "modes", outer, pad=16)
+        if card_moved:
+            app.pack_on_my_tab(card)
+        else:
+            card.pack(fill="x", padx=(0, gap_right))
         body = card.body
         grid = app._frame(body)
         grid.pack(fill="x")
@@ -130,11 +136,16 @@ class ScreenshotPage(tk.Frame):
         self.tiles: dict[Mode, Tile] = {}
         gap = int(10 * s)
         for position, mode in enumerate(MODE_ORDER):
-            tile = Tile(
-                grid, app, tr(MODE_TITLES[mode]), tr(MODE_HINTS[mode]), lambda m=mode: self._take(m)
+            holder = app._frame(grid)
+            tile = app._piece(
+                f"screenshot.modes.{mode.value}", holder,
+                lambda p, m=mode: Tile(
+                    p, app, tr(MODE_TITLES[m]), tr(MODE_HINTS[m]), lambda: self._take(m)
+                ),
+                fill="both", expand=True,
             )  # fmt: skip
             row, column = divmod(position, COLUMNS)
-            tile.grid(
+            holder.grid(
                 row=row, column=column, sticky="nsew",
                 padx=(0 if column == 0 else gap // 2, 0 if column == COLUMNS - 1 else gap // 2),
                 pady=(0 if row == 0 else gap, 0),
@@ -148,9 +159,15 @@ class ScreenshotPage(tk.Frame):
                 tile.set_enabled(False)
 
         # -- options: what to capture on the left, where and how it is saved on the right
-        options = Card(outer, app.themer, s, pad=16)
-        options.pack(fill="x", pady=(int(12 * s), 0), padx=(0, gap_right))
-        app._label(options.body, tr("Options"), font=app.fonts.heading).pack(anchor="w")
+        options, options_moved = app.new_card("screenshot", "options", outer, pad=16)
+        if options_moved:
+            app.pack_on_my_tab(options)
+        else:
+            options.pack(fill="x", pady=(int(12 * s), 0), padx=(0, gap_right))
+        app._words(
+            "screenshot.options.title", options.body, tr("Options"), {"anchor": "w"},
+            font=app.fonts.heading,
+        )  # fmt: skip
         columns = app._frame(options.body)
         columns.pack(fill="x", pady=(int(10 * s), 0))
         columns.columnconfigure(0, weight=1, uniform="options")
@@ -163,21 +180,22 @@ class ScreenshotPage(tk.Frame):
         self._build_save_options(right)
 
         # -- what happens afterward
-        after = Card(outer, app.themer, s, pad=16)
-        after.pack(fill="x", pady=(int(12 * s), 0), padx=(0, gap_right))
+        after, after_moved = app.new_card("screenshot", "after", outer, pad=16)
+        if after_moved:
+            app.pack_on_my_tab(after)
+        else:
+            after.pack(fill="x", pady=(int(12 * s), 0), padx=(0, gap_right))
         self._build_after_options(after.body)
 
         # -- result of the last screenshot
-        self.open_button = PillButton(
-            bar, app.themer, s, tr("Open folder"), self._open_folder, font=app.fonts.base,
+        self.open_button = app.free.add("screenshot.footer.open", PillButton(
+            self, app.themer, s, tr("Open folder"), self._open_folder, font=app.fonts.base,
             height=32, parent_bg="bg",
-        )  # fmt: skip
-        self.open_button.pack(side="right")
-        self.status = app._label(
-            bar, self._default_status(), role="muted", bg="bg", font=app.fonts.small,
+        ), bar, side="right")  # fmt: skip
+        self.status = app.free.add("screenshot.footer.status", app._label(
+            self, self._default_status(), role="muted", bg="bg", font=app.fonts.small,
             justify="left", wraplength=int(700 * s),
-        )  # fmt: skip
-        self.status.pack(side="left", fill="x", expand=True)
+        ), bar, side="left", fill="x", expand=True)  # fmt: skip
         self._refresh_shortcuts()
         self.controller.listeners.append(self._on_status)
         self._load_monitors()
@@ -185,41 +203,61 @@ class ScreenshotPage(tk.Frame):
 
     # -- the option groups ---------------------------------------------------------------
 
+    def _item(self, key: str, title: str, parent: tk.Misc, top: int = 0) -> tk.Frame:
+        card = {"monitor": "options", "delay": "options", "hide": "options", "back": "options",
+                "folder": "options", "format": "options", "ocr": "after"}[key]  # fmt: skip
+        return self.app.new_item(f"screenshot.{card}.{key}", title, parent, top=top)
+
     def _build_capture_options(self, left: tk.Frame) -> None:
         app, s = self.app, self.app.scale
-        app._label(left, tr("Monitor for “Full screen” and “Delayed”"), role="muted",
-                   font=app.fonts.small).pack(anchor="w")  # fmt: skip
+        title = tr("Monitor for “Full screen” and “Delayed”")
+        box = self._item("monitor", title, left)
+        app._words(
+            "screenshot.options.monitor.label", box, title, {"anchor": "w"},
+            role="muted", font=app.fonts.small,
+        )  # fmt: skip
         self.monitors: list[screens.Monitor] = []
-        self.monitor_box = Dropdown(left, app.themer, s, app.fonts, self._on_monitor)
-        self.monitor_box.pack(fill="x", pady=(int(3 * s), 0))
-        app._label(left, tr("Delay for “Delayed”"), role="muted", font=app.fonts.small).pack(
-            anchor="w", pady=(int(12 * s), 0)
-        )
+        self.monitor_box = app._piece(
+            "screenshot.options.monitor.list", box,
+            lambda m: Dropdown(m, app.themer, s, app.fonts, self._on_monitor),
+            fill="x", pady=(int(3 * s), 0),
+        )  # fmt: skip
+        title = tr("Delay for “Delayed”")
+        box = self._item("delay", title, left, top=12)
+        app._words(
+            "screenshot.options.delay.label", box, title, {"anchor": "w"},
+            role="muted", font=app.fonts.small,
+        )  # fmt: skip
         delay = self.controller.delay()
         choices = [(str(n), tr("{n} s", n=n)) for n in DELAY_CHOICES]
         if delay not in DELAY_CHOICES:
             choices.append((str(delay), tr("{n} s", n=delay)))
-        self.delay_switch = Segmented(
-            left, app.themer, s, choices, str(delay), self._on_delay, app.fonts.small
+        self.delay_switch = app._piece(
+            "screenshot.options.delay.switch", box,
+            lambda m: Segmented(
+                m, app.themer, s, choices, str(delay), self._on_delay, app.fonts.small
+            ),
+            anchor="w", pady=(int(3 * s), 0),
         )  # fmt: skip
-        self.delay_switch.pack(anchor="w", pady=(int(3 * s), 0))
-        toggle = app._frame(left)
-        toggle.pack(fill="x", pady=(int(14 * s), 0))
-        self.hide_switch = Switch(
-            toggle, app.themer, s, self.controller.hide_app(), self._on_hide
+        title = tr("Hide this window while taking the screenshot")
+        toggle = app._frame(self._item("hide", title, left, top=14))
+        toggle.pack(fill="x")
+        self.hide_switch = app._piece(
+            "screenshot.options.hide.switch", toggle,
+            lambda m: Switch(m, app.themer, s, self.controller.hide_app(), self._on_hide),
+            side="right",
         )  # fmt: skip
-        self.hide_switch.pack(side="right")
-        label = app._label(toggle, tr("Hide this window while taking the screenshot"))
-        label.pack(side="left")
+        label = app._words("screenshot.options.hide.text", toggle, title, {"side": "left"})
         label.bind("<Button-1>", lambda _e: self.hide_switch.toggle())
-        back = app._frame(left)
-        back.pack(fill="x", pady=(int(8 * s), 0))
-        self.back_switch = Switch(
-            back, app.themer, s, self.controller.bring_back(), self._on_bring_back
+        title = tr("Show this window again after the screenshot")
+        back = app._frame(self._item("back", title, left, top=8))
+        back.pack(fill="x")
+        self.back_switch = app._piece(
+            "screenshot.options.back.switch", back,
+            lambda m: Switch(m, app.themer, s, self.controller.bring_back(), self._on_bring_back),
+            side="right",
         )  # fmt: skip
-        self.back_switch.pack(side="right")
-        back_label = app._label(back, tr("Show this window again after the screenshot"))
-        back_label.pack(side="left")
+        back_label = app._words("screenshot.options.back.text", back, title, {"side": "left"})
         back_label.bind("<Button-1>", lambda _e: self.back_switch.toggle())
 
     def _on_bring_back(self, value: bool) -> None:
@@ -230,37 +268,58 @@ class ScreenshotPage(tk.Frame):
 
         app, s = self.app, self.app.scale
         controller = self.controller
-        app._label(right, tr("Save screenshots in"), role="muted", font=app.fonts.small).pack(
-            anchor="w"
-        )
-        row = app._frame(right)
+        box = self._item("folder", tr("Save screenshots in"), right)
+        app._words(
+            "screenshot.options.folder.label", box, tr("Save screenshots in"), {"anchor": "w"},
+            role="muted", font=app.fonts.small,
+        )  # fmt: skip
+        row = app._frame(box)
         row.pack(fill="x", pady=(int(3 * s), 0))
         self._folder_text = tk.StringVar()
+        page = stage(row)
         self.folder_box = PathBox(
-            row, app, self._folder_text, shown=self._folder_shown, apply=self._set_folder
+            page, app, self._folder_text, shown=self._folder_shown, apply=self._set_folder
         )
-        self.folder_box.pack(side="left", fill="x", expand=True)
-        PillButton(
-            row, app.themer, s, tr("Browse…"), self._browse_folder, font=app.fonts.base, height=32
-        ).pack(side="left", padx=(int(8 * s), 0))  # fmt: skip
-        PillButton(
-            row, app.themer, s, tr("Default"), self._default_folder, font=app.fonts.base, height=32
-        ).pack(side="left", padx=(int(6 * s), 0))  # fmt: skip
+        # the buttons take their room first, so a narrow column shortens the box, not them
+        for name, text, command, gap in (
+            ("default", tr("Default"), self._default_folder, 6),
+            ("browse", tr("Browse…"), self._browse_folder, 8),
+        ):
+            app.free.add(
+                f"screenshot.options.folder.{name}",
+                PillButton(page, app.themer, s, text, command, font=app.fonts.base, height=32),
+                row, side="right", padx=(int(gap * s), 0),
+            )  # fmt: skip
+        app.free.add(
+            "screenshot.options.folder.box", self.folder_box, row,
+            side="left", fill="x", expand=True,
+        )  # fmt: skip
         self._show_folder()
 
-        app._label(right, tr("Picture format"), role="muted", font=app.fonts.small).pack(
-            anchor="w", pady=(int(12 * s), 0)
-        )
-        row = app._frame(right)
-        row.pack(fill="x", pady=(int(3 * s), 0))
-        Segmented(
-            row, app.themer, s, [("PNG", "PNG"), ("JPEG", "JPEG"), ("WEBP", "WebP")],
-            controller.fmt(), self._on_format, app.fonts.small,
-        ).pack(side="left")  # fmt: skip
-        # the quality sits beside the format and is only shown for JPEG and WebP
-        self.quality_box = Dropdown(
-            row, app.themer, s, app.fonts, self._on_quality, select_on_pick=True
+        box = self._item("format", tr("Picture format"), right, top=12)
+        app._words(
+            "screenshot.options.format.label", box, tr("Picture format"), {"anchor": "w"},
+            role="muted", font=app.fonts.small,
         )  # fmt: skip
+        row = app._frame(box)
+        row.pack(fill="x", pady=(int(3 * s), 0))
+        app._piece(
+            "screenshot.options.format.switch", row,
+            lambda m: Segmented(
+                m, app.themer, s, [("PNG", "PNG"), ("JPEG", "JPEG"), ("WEBP", "WebP")],
+                controller.fmt(), self._on_format, app.fonts.small,
+            ),
+            side="left",
+        )  # fmt: skip
+        # the quality sits beside the format and is only shown for JPEG and WebP
+        quality = app._frame(row)  # shown and hidden with the list in it
+        self.quality_box = app._piece(
+            "screenshot.options.format.quality", quality,
+            lambda m: Dropdown(
+                m, app.themer, s, app.fonts, self._on_quality, select_on_pick=True
+            ),
+        )  # fmt: skip
+        app._shows_in(self.quality_box, quality)
         self.quality_box.configure(width=int(190 * s))
         nearest = min(QUALITY_CHOICES, key=lambda item: abs(item[0] - controller.quality()))
         self.quality_box.set_rows(
@@ -268,19 +327,33 @@ class ScreenshotPage(tk.Frame):
             QUALITY_CHOICES.index(nearest),
         )
         self._update_quality_visibility(controller.fmt())
-        self.size_label = app._label(
-            right, "", role="muted", font=app.fonts.small, justify="left", wraplength=int(430 * s)
+        self.size_label = app._words(
+            "screenshot.options.format.size", box, "",
+            {"anchor": "w", "pady": (int(8 * s), 0)},
+            role="muted", font=app.fonts.small, justify="left", wraplength=int(430 * s),
         )  # fmt: skip
-        self.size_label.pack(anchor="w", pady=(int(8 * s), 0))
         self._update_size()
 
     def _build_after_options(self, body: tk.Frame) -> None:
         app, s = self.app, self.app.scale
-        app._label(body, tr("After taking a screenshot"), font=app.fonts.heading).pack(anchor="w")
-        app._label(
-            body, tr("What happens to the picture, for each way of taking one."), role="muted",
-            font=app.fonts.small,
-        ).pack(anchor="w")  # fmt: skip
+        app._words(
+            "screenshot.after.title", body, tr("After taking a screenshot"), {"anchor": "w"},
+            font=app.fonts.heading,
+        )  # fmt: skip
+        app._words(
+            "screenshot.after.intro", body,
+            tr("What happens to the picture, for each way of taking one."), {"anchor": "w"},
+            role="muted", font=app.fonts.small,
+        )  # fmt: skip
+        title = tr("Read the text of saved screenshots (OCR, heavy on the processor)")
+        line = app._frame(self._item("ocr", title, body, top=4))
+        line.pack(fill="x")
+        self.ocr_switch = app._piece(
+            "screenshot.after.ocr.switch", line,
+            lambda m: Switch(m, app.themer, s, self.controller.read_text, self._on_ocr),
+            side="left",
+        )  # fmt: skip
+        app._words("screenshot.after.ocr.text", line, title, {"side": "left", "padx": int(8 * s)})
         columns = app._frame(body)
         columns.pack(fill="x", pady=(int(4 * s), 0))
         for column in range(AFTER_COLUMNS):
@@ -297,17 +370,34 @@ class ScreenshotPage(tk.Frame):
                       else int(10 * s)),
                 pady=(int(8 * s), 0),
             )  # fmt: skip
-            app._label(line, tr(MODE_TITLES[mode])).pack(side="left")
-            box = Dropdown(
-                line, app.themer, s, app.fonts, lambda index, m=mode: self._on_after(m, index),
-                select_on_pick=True,
+            name = f"screenshot.after.{mode.value}"
+            app._words(f"{name}.label", line, tr(MODE_TITLES[mode]), {"side": "left"})
+            box = app._piece(
+                f"{name}.list", line,
+                lambda p, m=mode: Dropdown(
+                    p, app.themer, s, app.fonts, lambda index: self._on_after(m, index),
+                    select_on_pick=True,
+                ),
+                side="right",
             )  # fmt: skip
             box.configure(width=int(170 * s))
-            box.pack(side="right")
             box.set_rows(rows, AFTER_ORDER.index(self.controller.after_choice(mode)))
             self.after_boxes[mode] = box
 
     # -- saving options ------------------------------------------------------------------
+
+    def _on_ocr(self, on: bool) -> None:
+        self.controller.read_text = False
+        if not on:
+            return
+        self.ocr_switch.set(False)
+
+        def chosen(options: dict) -> None:
+            self.controller.read_options = options
+            self.controller.read_text = True
+            self.ocr_switch.set(True)
+
+        ocr_after.choose(self.app, chosen)
 
     def _show_folder(self) -> None:
         self._folder_text.set(self._folder_shown())

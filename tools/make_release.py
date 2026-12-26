@@ -33,7 +33,8 @@ def build() -> None:
 # packages whose license texts go into the zip (see THIRD-PARTY-NOTICES.md)
 BUNDLED = (
     "pillow", "pyautogui", "pyscreeze", "pytweening", "pygetwindow", "pyrect", "pynput", "six",
-    "img2pdf", "pikepdf", "lxml", "packaging", "pyinstaller",
+    "img2pdf", "pikepdf", "lxml", "packaging", "pyinstaller", "pypdf", "miniaudio", "cffi",
+    "pycparser",
 )  # fmt: skip
 
 

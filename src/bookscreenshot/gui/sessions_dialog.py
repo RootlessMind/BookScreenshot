@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 
 from ..i18n import mirror, shown_name, tr
 from ..sessions import FAILED, IN_PROGRESS, SessionRecord, next_page_number
+from .my_tab import scroll_area
 from .widgets import (
     Card,
     PillButton,
-    ScrollFrame,
     bring_to_front,
     digits_only,
     set_dark_titlebar,
@@ -47,18 +47,27 @@ class SessionsPage(tk.Frame):
         s = app.scale
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
+        self.is_stage = True
 
-        app._label(self, tr("Unfinished captures"), bg="bg", font=app.fonts.heading).pack(
-            anchor="w", padx=int(24 * s), pady=(int(18 * s), 0)
-        )
-        app._label(
-            self,
+        app._words(
+            "sessions.title", self, tr("Unfinished captures"),
+            {"anchor": "w", "padx": int(24 * s), "pady": (int(18 * s), 0)},
+            bg="bg", font=app.fonts.heading,
+        )  # fmt: skip
+        app._words(
+            "sessions.intro", self,
             tr("A capture that was stopped, interrupted or hit an error can be continued here. "
             "Your screenshots stay where they are; removing an entry never deletes them."),
+            {"anchor": "w", "padx": int(24 * s), "pady": (int(4 * s), int(10 * s))},
             role="muted", bg="bg", font=app.fonts.small, justify="left", wraplength=int(580 * s),
-        ).pack(anchor="w", padx=int(24 * s), pady=(int(4 * s), int(10 * s)))  # fmt: skip
-        self.scroller = ScrollFrame(self, app.themer)
-        self.scroller.pack(fill="both", expand=True, padx=(int(24 * s), int(14 * s)))
+        )  # fmt: skip
+        self.area = scroll_area(
+            app, self, "sessions", fill="both", expand=True, padx=(int(24 * s), int(14 * s))
+        )
+        # the list is one piece: its cards come and go
+        self.list = app._piece(
+            "sessions.list", self.area, lambda m: app._frame(m, bg="bg"), fill="x"
+        )
         self.refresh()
 
     def on_show(self) -> None:
@@ -66,18 +75,18 @@ class SessionsPage(tk.Frame):
 
     def refresh(self) -> None:
         app, s = self.app, self.app.scale
-        for child in self.scroller.inner.winfo_children():
+        for child in self.list.winfo_children():
             child.destroy()
         records = app.sessions.list()
         app.refresh_sessions_badge()
         if not records:
             app._label(
-                self.scroller.inner, tr("No unfinished captures."), role="muted", bg="bg"
+                self.list, tr("No unfinished captures."), role="muted", bg="bg"
             ).pack(  # fmt: skip
                 anchor="w", pady=int(20 * s)
             )
         for record in records:
-            card = Card(self.scroller.inner, app.themer, s, pad=14)
+            card = Card(self.list, app.themer, s, pad=14)
             card.pack(fill="x", pady=(0, int(10 * s)), padx=(0, int(10 * s)))
             body = card.body
             top = app._frame(body)
@@ -104,7 +113,7 @@ class SessionsPage(tk.Frame):
                 buttons, app.themer, s, tr("Remove"), lambda r=record: self._remove(r),
                 font=app.fonts.base, height=32,
             ).pack(side="right", padx=(0, 8))  # fmt: skip
-        mirror(self.scroller.inner)
+        mirror(self.list)
 
     def _resume(self, record: SessionRecord) -> None:
         self.app.resume_session(record, on_started=lambda: self.app.select_tab("capture"))

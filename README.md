@@ -1,6 +1,6 @@
 # BookScreenshot
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://github.com/RootlessMind/BookScreenshot/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)](https://github.com/RootlessMind/BookScreenshot/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Capture book pages from a reader app and turn them into a PDF.**
@@ -18,11 +18,17 @@ screenshot of each one and combines them into a PDF. It also works as a general 
   delayed, with global shortcuts and an editor.
 - **PDF tools:** make a PDF during capture or from your own images, and add text or image
   watermarks to selected pages.
+- **Text reading (OCR):** printed Persian books, with English lines inside them. Reads captured
+  pages, picture folders, PDF and e-book files, and writes EPUB, a PDF with selectable text, Word,
+  Markdown or HTML. Uses [Ketab OCR](https://github.com/iw4p/ketab-ocr).
+- **Your layout:** **Customize** moves and hides cards and single items, **My tab** collects the
+  ones you use most, and layout presets save the arrangement. **Settings → Tabs** hides tabs you
+  don't need.
 - **Formats:** PNG, JPEG and WebP, with an estimate of the size and free space.
 - **Languages:** English, Spanish, Simplified Chinese, Persian and Arabic, with a fully mirrored
   layout for the last two. Change the language from the menu at the top of the window.
 - **Persian and Arabic:** right-to-left text in names and watermarks.
-- **Comfort:** light and dark themes, system tray, optional sounds, settings export and import.
+- **Comfort:** light and dark themes, system tray, optional sounds (WAV, MP3, FLAC, OGG), settings export and import.
 
 ## Download and run
 
@@ -46,11 +52,12 @@ Press **Esc** to stop. A stopped capture can be continued from the **Sessions** 
 ## Requirements and limitations
 
 - Windows 10 or 11.
+- [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe). Many
+  computers already have it.
 - Built-in profiles were measured at 1920 × 1080 (and 1080 × 1920) with 100% scaling. The 2K and
   4K values are calculated from these and have not been tested.
 - Arrow-key page turning does not work in Ketabrah and some other readers.
-- MP3, FLAC and OGG sounds, and adding watermarks to an existing PDF, need an optional component.
-  The app downloads it only when you ask.
+- Reading the text of pages (OCR) needs an optional module, downloaded only when you ask.
 
 ## Known issues
 

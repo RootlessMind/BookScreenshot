@@ -182,6 +182,30 @@ def shot_app(stub_app, tmp_path):
         return box
 
     app._combo = combo
+    from bookscreenshot.gui.card_items import CardItems
+    from bookscreenshot.gui.my_tab import MyTab
+
+    app.mine_body, app.moved_built = None, []
+    app.moved_cards = lambda: []
+    app.new_card = lambda *a, **k: MyTab.new_card(app, *a, **k)
+    def add(_key, widget, home, **kw):
+        tk.Pack.pack_configure(widget, in_=home, **kw)
+        tk.Misc.tkraise(widget)
+        return widget
+
+    app.free = SimpleNamespace(
+        add=add, add_card=lambda _card: None, add_scrollbar=lambda *_a: None,
+        mirror_inside=lambda _card: None,
+    )  # fmt: skip
+    from types import MethodType
+
+    from bookscreenshot.gui.app import App
+
+    for method in ("_piece", "_words", "_shows_in"):
+        setattr(app, method, MethodType(getattr(App, method), app))
+    app.new_movable_card = lambda *a, **k: MyTab.new_movable_card(app, *a, **k)
+    app.items = {}
+    app.new_item = lambda *a, **k: CardItems.new_item(app, *a, **k)
     from bookscreenshot.gui.screenshot_flow import ScreenshotController
 
     app.screenshots = ScreenshotController(app)
@@ -556,13 +580,14 @@ def test_screenshot_tab_holds_the_saving_options(shot_app, monkeypatch, tmp_path
     assert prefs.get("shot_after")["region"] == before["region"]  # other modes are kept
 
     # format and JPEG quality (the quality choice is only shown for JPEG)
-    assert page.quality_box.winfo_manager() == ""
+    assert page.quality_box.pack_info()["in"].winfo_manager() == ""
     page._on_format("JPEG")
-    assert prefs.get("shot_format") == "JPEG" and page.quality_box.winfo_manager() == "pack"
+    assert prefs.get("shot_format") == "JPEG"
+    assert page.quality_box.pack_info()["in"].winfo_manager() == "pack"
     page._on_quality(2)
     assert prefs.get("shot_quality") == 90
     page._on_format("PNG")
-    assert page.quality_box.winfo_manager() == ""
+    assert page.quality_box.pack_info()["in"].winfo_manager() == ""
 
     # folder: Browse… and Default
     chosen = tmp_path / "mine"
@@ -763,7 +788,7 @@ def test_box_draws_text_selection_and_cursor(shot_app):
 
 def test_box_wraps_long_text_and_scrolls_to_the_cursor(shot_app):
     box = make_box(shot_app, width=170)
-    box.set_text("کتاب خوب " * 8)
+    box.set_text("کتاب خوب " * 16)  # enough rows with narrow fonts too
     assert len(box.rows) > 3
     room = box._room()
     assert all(row.right <= box.pad_x + room + 1 for row in box.rows)  # nothing sticks out
@@ -861,9 +886,9 @@ def test_webp_choice_is_remembered_and_shows_the_quality_list(shot_app, monkeypa
     page = make_page(shot_app, monkeypatch)
     page._on_format("WEBP")
     assert shot_app.screenshots.fmt() == "WEBP"
-    assert page.quality_box.winfo_manager() == "pack"  # WebP has a quality setting too
+    assert page.quality_box.pack_info()["in"].winfo_manager() == "pack"  # WebP too
     page._on_format("PNG")
-    assert page.quality_box.winfo_manager() == ""
+    assert page.quality_box.pack_info()["in"].winfo_manager() == ""
     page.destroy()
 
 
@@ -2347,18 +2372,23 @@ def test_a_cancelled_button_screenshot_still_shows_the_window(shot_app, monkeypa
 
 def test_page_turning_is_chosen_on_the_capture_tab(shot_app):
     import tkinter as tk
+    import types
     from types import MethodType
 
     from bookscreenshot.gui.app import App
 
     for name in (
-        "_build_turn_controls", "_on_turn_mode", "_show_turn_key_row", "_show_dynamic_fields",
+        "_build_turn_controls", "_piece", "_on_turn_mode", "_show_turn_key_row",
+        "_show_dynamic_fields",
         "set_turn_mode", "set_turn_key", "effective_turn_key",
     ):  # fmt: skip
         setattr(shot_app, name, MethodType(getattr(App, name), shot_app))
     shot_app.turn_mode, shot_app.turn_key = "click", "left"
     body = tk.Frame(shot_app.root)
     shot_app.dynamic_row = tk.Frame(body)
+    shot_app.free = types.SimpleNamespace(
+        add=lambda _key, w, home, **kw: w.pack(in_=home, **kw) or w
+    )
     shot_app._build_turn_controls(body)
     assert not shot_app.turn_key_box.winfo_manager()
     shot_app._on_turn_mode("key")
@@ -2559,27 +2589,16 @@ def test_turning_the_pdf_off_hides_its_cells_and_turning_it_on_brings_them_back(
         def __init__(self, name):
             self.name = name
 
-        def grid(self):
-            log.append(("show", self.name))
-
-        def grid_remove(self):
-            log.append(("hide", self.name))
-
-    class Box:
-        def pack(self, **kw):
-            log.append(("pack", kw.get("before")))
-
-        def pack_forget(self):
-            log.append(("forget",))
+        def set_note(self, note):
+            log.append(("hide" if note else "show", self.name))
 
     stub._update_estimate = lambda: None
-    stub._pdf_cells = [Cell("name"), Cell("hint")]
-    stub.pdf_low, stub.open_col = Box(), "open"
+    stub.items = {f"capture.output.{k}": Cell(k) for k in ("pdf_name", "watermark", "keep")}
     App._on_pdf_toggled(stub, False)
-    assert log == [("hide", "name"), ("hide", "hint"), ("forget",)]
+    assert log == [("hide", "pdf_name"), ("hide", "watermark"), ("hide", "keep")]
     log.clear()
     App._on_pdf_toggled(stub, True)
-    assert log == [("show", "name"), ("show", "hint"), ("pack", "open")]
+    assert log == [("show", "pdf_name"), ("show", "watermark"), ("show", "keep")]
 
 
 def test_settings_no_longer_has_default_output_folders_and_about_opens_links(monkeypatch):
@@ -2679,7 +2698,7 @@ def test_about_links_can_be_copied(shot_app):
     from bookscreenshot.gui.widgets import CopyIcon
 
     body = tk.Frame(shot_app.root)
-    window = SimpleNamespace(app=shot_app, _section=lambda _: body, open_link=lambda _: None)
+    window = SimpleNamespace(app=shot_app, _section=lambda *_: body, open_link=lambda _: None)
     body.pack()
     SettingsPage._build_about(window)
     shot_app.root.update()

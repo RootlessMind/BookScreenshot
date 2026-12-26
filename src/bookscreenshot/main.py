@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from . import display_version
 from .config_manager import ConfigManager
 from .logging_manager import configure_logging
@@ -22,6 +24,11 @@ def _report_fatal_error(message: str) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "--ocr-worker":
+        # the packaged program starts itself to read pages: no window, no logging, no settings
+        from .ocr.worker import main as ocr_worker
+
+        sys.exit(ocr_worker(sys.argv[2:]))
     paths = get_app_paths()
 
     try:

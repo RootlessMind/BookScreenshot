@@ -165,18 +165,23 @@ def wanted(estimate: int) -> int:
 
 
 def check_space(
-    estimate: CaptureEstimate, images_folder: str | Path, pdf_folder: str | Path | None = None
+    estimate: CaptureEstimate, images_folder: str | Path, pdf_folder: str | Path | None = None,
+    extra: int = 0,
 ) -> list[Shortfall]:  # fmt: skip
     """The drives that look too full for this capture (an empty list means there is room).
 
-    The pictures and the PDF are on the same drive when no separate PDF folder is chosen."""
+    The pictures and the PDF are on the same drive when no separate PDF folder is chosen.
+    `extra` is what else will be written where the PDF goes (the files made by reading the text)."""
     pdf_folder = pdf_folder or images_folder
     needs: list[tuple[str, int]] = []
     if estimate.pdf and not same_drive(images_folder, pdf_folder):
         needs.append((str(images_folder), estimate.images))
-        needs.append((str(pdf_folder), estimate.pdf))
-    else:
+        needs.append((str(pdf_folder), estimate.pdf + extra))
+    elif extra and not same_drive(images_folder, pdf_folder):
         needs.append((str(images_folder), estimate.peak))
+        needs.append((str(pdf_folder), extra))
+    else:
+        needs.append((str(images_folder), estimate.peak + extra))
     problems = []
     for folder, amount in needs:
         free = free_bytes(folder)

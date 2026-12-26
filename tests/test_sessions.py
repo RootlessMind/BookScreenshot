@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -105,7 +106,7 @@ def test_scan_images_and_next_page(tmp_path):
     ):
         (folder / name).write_bytes(b"x")
     images = ss.scan_session_images(folder, ".jpg")
-    assert [p.rsplit("/", 1)[-1] for p in images] == [
+    assert [Path(p).name for p in images] == [
         "page_0001.jpg",
         "page_0002.jpg",
         "page_0004.jpg",

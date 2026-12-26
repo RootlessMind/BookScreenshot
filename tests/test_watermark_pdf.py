@@ -1,17 +1,9 @@
-"""Watermarks on an existing PDF (overlay) and the optional pypdf installer."""
+"""Watermarks on an existing PDF (overlay)."""
 
 from __future__ import annotations
 
-import hashlib
-import io
-import json
-import sys
-import zipfile
-from pathlib import Path
-
 import pytest
 
-from bookscreenshot import pdfsupport
 from bookscreenshot import watermark as wm
 from bookscreenshot import watermark_pdf as wp
 
@@ -180,107 +172,3 @@ def test_opacity_makes_the_watermark_paler(tmp_path):
     image = pdfium.PdfDocument(str(tmp_path / "o.pdf"))[0].render(scale=1).to_pil().convert("RGB")
     assert red_box(image) is None  # never fully red...
     assert image.getchannel('G').getextrema()[0] < 255  # ...but it is there
-
-
-# ---- installing pypdf ---------------------------------------------------------------------------
-
-
-def build_wheel(files: dict[str, bytes]) -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for name, data in files.items():
-            archive.writestr(name, data)
-    return buffer.getvalue()
-
-
-class FakeResponse(io.BytesIO):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-FAKE_PYPDF = b"""
-__version__ = "7.2.0"
-class PdfWriter:
-    def add_blank_page(self, width, height):
-        return object()
-"""
-
-
-class FakePyPI:
-    def __init__(self, files=None, tamper=False):
-        default = {"pypdf/__init__.py": FAKE_PYPDF, "pypdf-7.2.0.dist-info/METADATA": b"x"}
-        data = build_wheel(files or default)
-        self.filename = "pypdf-7.2.0-py3-none-any.whl"
-        self.url = f"https://files.pythonhosted.org/p/{self.filename}"
-        self.blob = data + (b"x" if tamper else b"")
-        self.json = {
-            "releases": {
-                "7.2.0": [
-                    {
-                        "filename": self.filename, "packagetype": "bdist_wheel", "yanked": False,
-                        "url": self.url, "size": len(data),
-                        "digests": {"sha256": hashlib.sha256(data).hexdigest()},
-                    }
-                ]
-            }
-        }
-
-    def __call__(self, url, timeout=None):
-        if url == "https://pypi.org/pypi/pypdf/json":
-            return FakeResponse(json.dumps(self.json).encode())
-        return FakeResponse(self.blob)
-
-
-@pytest.fixture
-def isolated_pypdf():
-    path, modules = list(sys.path), {k: v for k, v in sys.modules.items() if k.startswith("pypdf")}
-    for key in modules:
-        del sys.modules[key]
-    # hide any pypdf of this environment so the managed folder is what gets tested
-    sys.path[:] = [p for p in sys.path if not (Path(p or ".") / "pypdf" / "__init__.py").exists()]
-    yield
-    for key in [k for k in sys.modules if k.startswith("pypdf")]:
-        del sys.modules[key]
-    sys.modules.update(modules)
-    sys.path[:] = path
-
-
-def test_pypdf_install_succeeds_into_the_managed_folder(tmp_path, isolated_pypdf):
-    managed = tmp_path / "Modules" / "site-packages"
-    messages = []
-    result = pdfsupport.install_pypdf(
-        managed, lambda m, f: messages.append((m, f)), opener=FakePyPI(), python=(3, 13)
-    )
-    assert result.ok, result.message
-    assert result.version == "7.2.0" and messages[-1][1] == 1.0
-    assert (managed / "pypdf" / "__init__.py").exists()
-    assert pdfsupport.is_available(managed)
-    assert not (tmp_path / "Modules" / ".staging_pdf").exists()
-
-
-def test_pypdf_install_rejects_a_tampered_download_and_leaves_nothing(tmp_path, isolated_pypdf):
-    managed = tmp_path / "Modules" / "site-packages"
-    result = pdfsupport.install_pypdf(managed, opener=FakePyPI(tamper=True), python=(3, 13))
-    assert not result.ok and "integrity" in result.message.lower()
-    assert not (managed / "pypdf").exists()
-
-
-def test_pypdf_install_that_does_not_work_is_undone(tmp_path, isolated_pypdf):
-    managed = tmp_path / "Modules" / "site-packages"
-    broken = {"pypdf/__init__.py": b"raise RuntimeError('broken')\n"}
-    result = pdfsupport.install_pypdf(managed, opener=FakePyPI(broken), python=(3, 13))
-    assert not result.ok
-    assert not (managed / "pypdf").exists()
-
-
-def test_pypdf_install_reports_no_internet(tmp_path, isolated_pypdf):
-    import urllib.error
-
-    def offline(url, timeout=None):
-        raise urllib.error.URLError("no route")
-
-    result = pdfsupport.install_pypdf(tmp_path / "m", opener=offline, python=(3, 13))
-    assert not result.ok and "internet" in result.message.lower()

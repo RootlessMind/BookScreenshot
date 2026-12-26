@@ -30,7 +30,6 @@ class AudioManager:
         event_enabled: Callable[[SoundEvent], bool] = lambda _event: True,
         volume: Callable[[SoundEvent], float] = lambda _event: 1.0,
         use_custom: Callable[[SoundEvent], bool] = lambda _event: True,
-        on_needs_support: Callable[[list], None] | None = None,
     ):
         self._library = library
         self._backend = backend
@@ -38,7 +37,6 @@ class AudioManager:
         self._event_enabled = event_enabled
         self._volume = volume
         self._use_custom = use_custom
-        self._on_needs_support = on_needs_support
         self._cond = threading.Condition()
         self._token = threading.Event()
         self._pending: tuple[threading.Event, SoundEvent] | None = None
@@ -119,11 +117,6 @@ class AudioManager:
         if token.is_set():
             return
         resolution = self._library.resolve(event, self._use_custom(event))
-        if resolution.needs_support and self._on_needs_support is not None:
-            try:  # a custom file was found that this system cannot play yet
-                self._on_needs_support(resolution.needs_support)
-            except Exception:
-                LOGGER.warning("Support notice callback failed", exc_info=True)
         volume = max(0.0, min(1.0, self._volume(event)))
         if volume <= 0.0:
             return

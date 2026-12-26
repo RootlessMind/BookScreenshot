@@ -139,6 +139,7 @@ class WatermarkPage(tk.Frame):
         self._photo: ImageTk.PhotoImage | None = None
         self.configure(bg=app.themer.p["bg"])
         app.themer.track(self, bg="bg")
+        self.is_stage = True  # its pieces can be dragged on the page
         self._make_sample()
         self._build()
         self._refresh_list()
@@ -200,10 +201,18 @@ class WatermarkPage(tk.Frame):
 
     # ------------------------------------------------------------------ layout
 
-    def _lab(self, parent: tk.Misc, text: str, muted: bool = True) -> tk.Label:
-        return self.app._label(
-            parent, text, role="muted" if muted else "text", font=self.app.fonts.small
-        )
+    def _put(self, key: str, home: tk.Misc, build, **pack):
+        """`build(master)`, shown in `home`; on the Watermarks tab it can be dragged."""
+        if self.SHOW_PDF_TOOLS:  # not in the screenshot editor, which reuses this page
+            return self.app._piece(f"watermarks.{key}", home, build, **pack)
+        widget = build(home)
+        widget.pack(**pack)
+        return widget
+
+    def _say(self, key: str, home: tk.Misc, text: str, pack: dict | None = None, **style):
+        """A small muted line (unless `style` says otherwise), which can be dragged."""
+        style = {"role": "muted", "font": self.app.fonts.small, **style}
+        return self._put(key, home, lambda m: self.app._label(m, text, **style), **(pack or {}))
 
     def _button(self, parent, text, command, kind="secondary", parent_bg="bg", height=30, **kw):
         return PillButton(
@@ -222,38 +231,45 @@ class WatermarkPage(tk.Frame):
         # -- list of watermarks
         left = app._frame(outer, bg="bg")
         left.grid(row=0, column=0, sticky="ns", padx=(0, int(16 * s)))
-        app._label(left, tr("Watermarks"), bg="bg", font=app.fonts.heading).pack(anchor="w")
-        app._label(
-            left, tr(self.LIST_HINT), role="muted", bg="bg",
-            font=app.fonts.small, justify="left", wraplength=int(230 * s),
-        ).pack(anchor="w", pady=(2, int(8 * s)))  # fmt: skip
+        self._say("title", left, tr("Watermarks"), {"anchor": "w"},
+                  role="text", bg="bg", font=app.fonts.heading)  # fmt: skip
+        self._say(
+            "hint", left, tr(self.LIST_HINT), {"anchor": "w", "pady": (2, int(8 * s))},
+            bg="bg", justify="left", wraplength=int(230 * s),
+        )  # fmt: skip
+
+        def button(key, home, text, command, kind="secondary", **pack):
+            self._put(key, home, lambda m: self._button(m, text, command, kind=kind), **pack)
+
         row = app._frame(left, bg="bg")
         row.pack(fill="x", pady=(0, int(6 * s)))
-        self._button(row, tr("Copy"), self._duplicate).pack(side="left", padx=(0, 6))
-        self._button(row, tr("Remove"), self._remove, kind="danger").pack(side="left", padx=(0, 6))
-        self._button(row, tr("Clear all"), self._clear_all, kind="danger").pack(side="left")
+        beside = {"side": "left", "padx": (0, 6)}
+        button("copy", row, tr("Copy"), self._duplicate, **beside)
+        button("remove", row, tr("Remove"), self._remove, "danger", **beside)
+        button("clear", row, tr("Clear all"), self._clear_all, "danger", side="left")
         row = app._frame(left, bg="bg")
         row.pack(fill="x", pady=(0, int(8 * s)))
-        self._button(row, tr("Import…"), self._import).pack(side="left", padx=(0, 6))
-        self._button(row, tr("Export…"), self._export).pack(side="left")
+        button("import", row, tr("Import…"), self._import, **beside)
+        button("export", row, tr("Export…"), self._export, side="left")
         if self.SHOW_PDF_TOOLS:
             row = app._frame(left, bg="bg")
             row.pack(fill="x", pady=(0, int(8 * s)))
-            self._button(row, tr("Add to an existing PDF…"), self._add_to_existing_pdf).pack(
-                side="left"
-            )
-        if is_rtl():
-            self.listbox = RtlList(left, app.fonts.base)
-        else:
-            self.listbox = tk.Listbox(
-                left, width=28, height=14, activestyle="none", exportselection=False,
+            button("pdf", row, tr("Add to an existing PDF…"), self._add_to_existing_pdf,
+                   side="left")  # fmt: skip
+
+        def listbox(master):
+            if is_rtl():
+                return RtlList(master, app.fonts.base)
+            return tk.Listbox(
+                master, width=28, height=14, activestyle="none", exportselection=False,
                 relief="flat", bd=0, highlightthickness=1, font=app.fonts.base,
             )  # fmt: skip
+
+        self.listbox = self._put("list", left, listbox, fill="both", expand=True)
         app.themer.track(
             self.listbox, bg="surface", fg="text", selectbackground="accent",
             selectforeground="accent_text", highlightbackground="border", highlightcolor="border",
         )  # fmt: skip
-        self.listbox.pack(fill="both", expand=True)
         self.listbox.bind("<<ListboxSelect>>", self._on_list_select)
         self.listbox.bind("<Button-1>", self._on_list_click, add="+")
 
@@ -280,24 +296,30 @@ class WatermarkPage(tk.Frame):
 
     def _build_right(self, right: tk.Frame) -> None:
         app, s = self.app, self.app.scale
-        self.preview = tk.Canvas(right, highlightthickness=0, bd=0)
+        def cell(row: int, **grid) -> tk.Frame:
+            frame = app._frame(right, bg="bg")
+            frame.grid(row=row, column=0, **grid)
+            return frame
+
+        picture = cell(0, sticky="nsew")
+        self.preview = self._put(
+            "preview.picture", picture,
+            lambda m: tk.Canvas(m, highlightthickness=0, bd=0), fill="both", expand=True,
+        )  # fmt: skip
         app.themer.track(self.preview, bg="bg")
-        self.preview.grid(row=0, column=0, sticky="nsew")
-        self.preview.bind("<Configure>", lambda _e: self._schedule_preview())
-        self.caption = app._label(
-            right, tr("Preview of the selected watermark on a sample page"), role="muted", bg="bg",
-            font=app.fonts.small,
+        self.preview.bind("<Configure>", lambda _e: self._schedule_preview(), add="+")
+        self.caption = self._say(
+            "preview.caption", cell(1, sticky="w", pady=(int(8 * s), 0)),
+            tr("Preview of the selected watermark on a sample page"), bg="bg",
         )  # fmt: skip
-        self.caption.grid(row=1, column=0, sticky="w", pady=(int(8 * s), 0))
-        self.error = app._label(
-            right, "", role="danger", bg="bg", font=app.fonts.small, justify="left"
+        self.error = self._say(
+            "preview.error", cell(2, sticky="w", pady=(int(6 * s), 0)), "",
+            role="danger", bg="bg", justify="left",
         )  # fmt: skip
-        self.error.grid(row=2, column=0, sticky="w", pady=(int(6 * s), 0))
-        self.caption_saved = app._label(
-            right, tr("Changes are saved automatically."), role="muted", bg="bg",
-            font=app.fonts.small,
+        self.caption_saved = self._say(
+            "preview.saved", cell(3, sticky="w", pady=(int(4 * s), 0)),
+            tr("Changes are saved automatically."), bg="bg",
         )  # fmt: skip
-        self.caption_saved.grid(row=3, column=0, sticky="w", pady=(int(4 * s), 0))
 
     def _build_form(self, f: tk.Frame) -> None:
         app, s = self.app, self.app.scale
@@ -325,117 +347,129 @@ class WatermarkPage(tk.Frame):
         # the most visible control: it is always at the top
         top = app._frame(f)
         top.pack(fill="x", pady=(0, 12))
-        self._button(
-            top, tr("Reset to default"), self._reset_defaults, parent_bg="surface", height=40
-        ).pack(side="right", padx=(8, 0))
-        self._button(
-            top, tr("Add another watermark"), self._add, kind="primary", parent_bg="surface",
+        self._put("reset", top, lambda m: self._button(
+            m, tr("Reset to default"), self._reset_defaults, parent_bg="surface", height=40
+        ), side="right", padx=(8, 0))  # fmt: skip
+        self._put("add", top, lambda m: self._button(
+            m, tr("Add another watermark"), self._add, kind="primary", parent_bg="surface",
             height=40,
-        ).pack(side="left", fill="x", expand=True)
+        ), side="left", fill="x", expand=True)  # fmt: skip
 
         use_row = app._frame(f)
         use_row.pack(fill="x", pady=(0, 10))
-        self._lab(use_row, tr("Use this watermark"), muted=False).pack(side="left")
-        self.use_switch = Switch(use_row, app.themer, s, True, self._on_use_toggled)
-        self.use_switch.pack(side="right")
+        self._say("use.text", use_row, tr("Use this watermark"), {"side": "left"}, role="text")
+        self.use_switch = self._put(
+            "use.switch", use_row,
+            lambda m: Switch(m, app.themer, s, True, self._on_use_toggled), side="right",
+        )  # fmt: skip
 
-        page_label = self._lab(f, tr("Show on page"))
         row = app._frame(f)
         if self.SHOW_PDF_TOOLS:  # a single picture has no pages: the row stays unseen
-            page_label.pack(anchor="w")
+            self._say("page.label", f, tr("Show on page"), {"anchor": "w"})
             row.pack(fill="x", pady=(3, 10))
-        self.page_seg = Segmented(
-            row, app.themer, s, [(
-                v, tr(t)
-            ) for v, t in PAGE_OPTIONS], "first", self._on_page, font.small,
-            even=False,  # leaves room for the page number box
+        self.page_seg = self._put("page.switch", row, lambda m: Segmented(
+            m, app.themer, s, [(v, tr(t)) for v, t in PAGE_OPTIONS], "first", self._on_page,
+            font.small, even=False,  # leaves room for the page number box
+        ), side="left")  # fmt: skip
+        self.number_spin = self._put(
+            "page.number", row, lambda m: spin(m, self.vars["number"], 1, 100000, width=6),
+            side="left", padx=(8, 0),
         )  # fmt: skip
-        self.page_seg.pack(side="left")
-        self.number_spin = spin(row, self.vars["number"], 1, 100000, width=6)
-        self.number_spin.pack(side="left", padx=(8, 0))
 
-        self._lab(f, tr("Type")).pack(anchor="w")
-        self.kind_seg = Segmented(
-            f, app.themer, s, [(
-                v, tr(t)
-            ) for v, t in KIND_OPTIONS], "text", self._on_kind, font.small  # fmt: skip
-        )  # fmt: skip
-        self.kind_seg.pack(anchor="w", pady=(3, 10))
+        self._say("type.label", f, tr("Type"), {"anchor": "w"})
+        self.kind_seg = self._put("type.switch", f, lambda m: Segmented(
+            m, app.themer, s, [(v, tr(t)) for v, t in KIND_OPTIONS], "text", self._on_kind,
+            font.small,
+        ), anchor="w", pady=(3, 10))  # fmt: skip
 
         # -- text watermark
         self.text_box = app._frame(f)
         self.text_box.pack(fill="x")
-        self._lab(self.text_box, tr("Text (Enter starts a new line)")).pack(anchor="w")
-        self.text_widget = RtlTextBox(self.text_box, app, self._text_changed)
-        self.text_widget.pack(fill="x", pady=(3, 6))
-        self._lab(self.text_box, tr("Color")).pack(anchor="w")
-        color_row = app._frame(self.text_box)
-        color_row.pack(fill="x", pady=(3, 4))
-        self.swatch = tk.Canvas(
-            color_row, width=int(34 * s), height=int(30 * s), highlightthickness=1, bd=0,
-            cursor="hand2",
+        box = self.text_box
+        self._say("text.label", box, tr("Text (Enter starts a new line)"), {"anchor": "w"})
+        self.text_widget = self._put(
+            "text.box", box, lambda m: RtlTextBox(m, app, self._text_changed),
+            fill="x", pady=(3, 6),
         )  # fmt: skip
+        self._say("color.label", box, tr("Color"), {"anchor": "w"})
+        color_row = app._frame(box)
+        color_row.pack(fill="x", pady=(3, 4))
+        self.swatch = self._put("color.swatch", color_row, lambda m: tk.Canvas(
+            m, width=int(34 * s), height=int(30 * s), highlightthickness=1, bd=0,
+            cursor="hand2",
+        ), side="left")  # fmt: skip
         app.themer.track(self.swatch, highlightbackground="border")
-        self.swatch.pack(side="left")
         self.swatch.bind("<Button-1>", lambda _e: self._pick_color())
-        ttk.Entry(
-            color_row,
-            textvariable=self.vars["color"],
-            style="Field.TEntry",
-            font=font.base,
-            width=10,
-        ).pack(side="left", padx=(8, 8))
-        self._lab(color_row, tr("Click the box to choose")).pack(side="left")
-        self._lab(self.text_box, tr("Font")).pack(anchor="w", pady=(8, 0))
-        font_row = app._frame(self.text_box)
+        self._put("color.box", color_row, lambda m: ttk.Entry(
+            m, textvariable=self.vars["color"], style="Field.TEntry", font=font.base, width=10,
+        ), side="left", padx=(8, 8))  # fmt: skip
+        self._say("color.help", color_row, tr("Click the box to choose"), {"side": "left"})
+        self._say("font.label", box, tr("Font"), {"anchor": "w", "pady": (8, 0)})
+        font_row = app._frame(box)
         font_row.pack(fill="x", pady=(3, 0))
         self.font_var = tk.StringVar(value=self.AUTO_FONT)
-        self.font_combo = app._combo(font_row, self.font_var, [self.AUTO_FONT])
-        self.font_combo.pack(side="left", fill="x", expand=True)
-        self.font_combo.bind("<<ComboboxSelected>>", self._on_font_selected)
-        self._button(font_row, tr("Browse…"), self._browse_font, parent_bg="surface").pack(
-            side="left", padx=(8, 0)
-        )
-        self.font_hint = app._label(
-            self.text_box, "", role="danger", font=font.small, justify="left",
-            wraplength=int(330 * s),
+        self.font_combo = self._put(
+            "font.list", font_row, lambda m: app._combo(m, self.font_var, [self.AUTO_FONT]),
+            side="left", fill="x", expand=True,
         )  # fmt: skip
+        self.font_combo.bind("<<ComboboxSelected>>", self._on_font_selected)
+        self._put("font.browse", font_row, lambda m: self._button(
+            m, tr("Browse…"), self._browse_font, parent_bg="surface"
+        ), side="left", padx=(8, 0))  # fmt: skip
+        hint = app._frame(box) if self.SHOW_PDF_TOOLS else None  # shown only when needed
+
+        def warning(master):
+            return app._label(
+                master, "", role="danger", font=font.small, justify="left",
+                wraplength=int(330 * s),
+            )  # fmt: skip
+
+        if hint is None:
+            self.font_hint = warning(box)
+        else:
+            self.font_hint = app._shows_in(
+                app._piece("watermarks.font.warning", hint, warning), hint
+            )
 
         # -- image watermark
         self.image_box = app._frame(f)
-        self._lab(self.image_box, tr("Image (PNG, JPG or WebP)")).pack(anchor="w")
+        self._say("image.label", self.image_box, tr("Image (PNG, JPG or WebP)"), {"anchor": "w"})
         image_row = app._frame(self.image_box)
         image_row.pack(fill="x", pady=(3, 0))
         image_text = tk.StringVar()  # what is typed; "image" changes only once it is entered
         self.vars["image"].trace_add(
             "write", lambda *_a: image_text.set(self.vars["image"].get())
         )
-        self.image_path_box = PathBox(
-            image_row, app, image_text, shown=self.vars["image"].get,
+        self.image_path_box = self._put("image.box", image_row, lambda m: PathBox(
+            m, app, image_text, shown=self.vars["image"].get,
             apply=lambda path: self._edit(image_path=path), kind="file",
+        ), side="left", fill="x", expand=True)  # fmt: skip
+        self._put("image.browse", image_row, lambda m: self._button(
+            m, tr("Browse…"), self._browse, parent_bg="surface"
+        ), side="left", padx=(8, 0))  # fmt: skip
+
+        self.position_home = app._frame(f)  # the text or image part is put before it
+        self.position_home.pack(fill="x", pady=(12, 0))
+        self._say("position.label", self.position_home, tr("Position"), {"anchor": "w"})
+        self.position_grid = self._put(
+            "position.grid", f,
+            lambda m: PositionGrid(m, app, "bottom_right", self._on_position),
+            anchor="w", pady=(4, 0),
         )  # fmt: skip
-        self.image_path_box.pack(side="left", fill="x", expand=True)
-        self._button(image_row, tr("Browse…"), self._browse, parent_bg="surface").pack(
-            side="left", padx=(8, 0)
-        )
 
-        self.position_label = self._lab(f, tr("Position"))
-        self.position_label.pack(anchor="w", pady=(12, 0))
-        self.position_grid = PositionGrid(f, app, "bottom_right", self._on_position)
-        self.position_grid.pack(anchor="w", pady=(4, 0))
-
-        self._lab(f, tr("Size")).pack(anchor="w", pady=(12, 0))
-        self.size_seg = Segmented(
-            f, app.themer, s, [(
-                v, tr(t)
-            ) for v, t in SIZE_OPTIONS], "medium", self._on_size, font.small  # fmt: skip
-        )
-        self.size_seg.pack(anchor="w", pady=(3, 0))
+        self._say("size.label", f, tr("Size"), {"anchor": "w", "pady": (12, 0)})
+        self.size_seg = self._put("size.switch", f, lambda m: Segmented(
+            m, app.themer, s, [(v, tr(t)) for v, t in SIZE_OPTIONS], "medium", self._on_size,
+            font.small,
+        ), anchor="w", pady=(3, 0))  # fmt: skip
         custom_row = app._frame(f)
         custom_row.pack(fill="x", pady=(6, 0))
-        self.size_spin = spin(custom_row, self.vars["size_percent"], 5, 100, width=5)
-        self.size_spin.pack(side="left")
-        self._lab(custom_row, tr("% of the page width (Custom)")).pack(side="left", padx=(8, 0))
+        self.size_spin = self._put(
+            "size.number", custom_row,
+            lambda m: spin(m, self.vars["size_percent"], 5, 100, width=5), side="left",
+        )  # fmt: skip
+        self._say("size.help", custom_row, tr("% of the page width (Custom)"),
+                  {"side": "left", "padx": (8, 0)})  # fmt: skip
 
         grid = app._frame(f)
         grid.pack(fill="x", pady=(12, 0))
@@ -446,8 +480,14 @@ class WatermarkPage(tk.Frame):
         ):  # fmt: skip
             cell = app._frame(grid)
             cell.grid(row=0, column=column, sticky="w", padx=(0, 10))
-            self._lab(cell, label).pack(anchor="w")
-            spin(cell, self.vars[key], low, high, step, width=6, vcmd=vcmd).pack(pady=(3, 0))
+            self._say(f"{key}.label", cell, label, {"anchor": "w"})
+            self._put(
+                f"{key}.box", cell,
+                lambda m, v=self.vars[key], lo=low, hi=high, st=step, c=vcmd: spin(
+                    m, v, lo, hi, st, width=6, vcmd=c
+                ),
+                pady=(3, 0),
+            )  # fmt: skip
 
     # ------------------------------------------------------------------ state
 
@@ -604,7 +644,7 @@ class WatermarkPage(tk.Frame):
         self.text_box.pack_forget()
         self.image_box.pack_forget()
         target = self.text_box if style.kind == "text" else self.image_box
-        target.pack(fill="x", before=self.position_label)
+        target.pack(fill="x", before=self.position_home)
         self.swatch.configure(bg=style.color)
 
     # ------------------------------------------------------------------ edits
@@ -865,7 +905,6 @@ class WatermarkPage(tk.Frame):
 
     def _add_to_existing_pdf(self) -> None:
         """Copy a chosen PDF with the ticked watermarks added; the original is never changed."""
-        from .. import pdfsupport
 
         problem = self._first_problem(only_ticked=True)
         if problem:
@@ -876,50 +915,10 @@ class WatermarkPage(tk.Frame):
             self.error.configure(text=tr("Tick at least one watermark in the list first."))
             return
         self.error.configure(text="")
-        managed = self.app.audio.support.managed_dir
-        if pdfsupport.is_available(managed):
-            self._choose_pdf_and_run()
-            return
-
-        def answered(key: str) -> None:
-            if key == "install" and self.winfo_exists():
-                self._install_pdf_component(managed)
-
-        Dialog(
-            self.app, "PDF component",
-            "Adding watermarks to an existing PDF needs a small open-source component, pypdf "
-            "(about 300 KB). It is downloaded from PyPI, checked, and kept in the app’s Modules "
-            "folder; nothing else on your computer is changed.\n\n"
-            "pypdf is free software under the BSD 3-Clause License.",
-            [(
-                tr("Not now"), "no", "secondary"
-            ), (tr("Download and install"), "install", "primary")],  # fmt: skip
-            default="install", cancel="no", heading=tr("One small download is needed"),
-            on_result=answered,
-            links=[
-                (tr("pypdf project"), "https://github.com/py-pdf/pypdf"),
-                (tr("pypdf license"), "https://github.com/py-pdf/pypdf/blob/main/LICENSE"),
-            ],
-        )  # fmt: skip
-
-    def _install_pdf_component(self, managed) -> None:
-        from .. import pdfsupport
-        from .settings_window import InstallDialog
-
-        def closed(ok: bool) -> None:
-            if ok and self.winfo_exists():
-                self._choose_pdf_and_run()
-
-        InstallDialog(
-            self.app, title=tr(
-                "Install PDF component"
-            ), parent=self.winfo_toplevel(), on_closed=closed,  # fmt: skip
-            work=lambda report: pdfsupport.install_pypdf(managed, report),
-        )  # fmt: skip
+        self._choose_pdf_and_run()
 
     def _choose_pdf_and_run(self) -> None:
-        from .. import pdfsupport
-        from ..audio.installer import InstallResult
+        from ..downloads import InstallResult
         from ..watermark_pdf import PdfWatermarkError, watermark_existing_pdf
         from .settings_window import InstallDialog
 
@@ -938,7 +937,6 @@ class WatermarkPage(tk.Frame):
         )  # fmt: skip
         if not destination:
             return
-        pdfsupport.activate(self.app.audio.support.managed_dir)
         rules = [r for r in copy.deepcopy(self.rules) if r.enabled]
 
         def work(report) -> InstallResult:

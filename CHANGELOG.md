@@ -4,6 +4,40 @@ All notable changes to BookScreenshot will be documented here.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-26
+
+### Added
+- OCR tab (optional module, printed Persian books): add PDF files, image folders or a folder of
+  books, and they are read one after another. A PDF and pictures of the same book are noticed.
+  Choose which files to create (EPUB by default) and which pages stay pictures. The component and
+  its models (about 320 MB) are downloaded only if you accept, can be canceled, taken from a folder
+  you already have, or removed again.
+- Capture and Screenshot can read the text when finished; Capture shows the estimated time and room.
+- The packaged program no longer contains any of the OCR module's packages; they are only
+  downloaded after you accept.
+- The OCR tab also reads the page pictures of CBZ, CBR, MOBI, AZW3, XPS, CHM and DjVu files.
+  DjVu needs DjVuLibre, installed by you.
+- Books that were read leave the list.
+- My tab: move cards from Capture, Screenshot and Settings, or the whole Watermarks, Images → PDF,
+  OCR and Sessions pages, to a tab of your own.
+- Layout presets: save, choose and delete layouts.
+- Settings → Tabs → Customize: move and hide the cards of Capture, Screenshot and Settings, and
+  single items inside them, such as one switch or one folder box. Items also move among their
+  neighbours in the same card.
+- Customize → Move pieces (all tabs): drag single labels and boxes anywhere,
+  also into the other cards of the tab. A dropped piece moves to the nearest free place. Start capture, the message line and the
+  scroll bar can be moved too, as can whole cards, the tabs, the program's name and line, and
+  the top buttons.
+- Settings → Tabs: hide any tab; its features and shortcuts keep working. A cog button opens a hidden
+  Settings tab, and with one tab left there is no tab bar.
+- pypdf and miniaudio are now built in: watermarking an existing PDF and MP3, FLAC and OGG sounds
+  work without installing anything.
+- Choose… for picture pages also works for a PDF, and the capture free-space warning counts OCR.
+- The download window lists the license of every part, with links that open.
+- Clearer names for the PDF output and the two options below the file list.
+- A searchable PDF is also made from a PDF that already has text. The new text replaces the old;
+  those pages become pictures, so the file can be larger and links on them are lost.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

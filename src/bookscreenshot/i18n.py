@@ -93,8 +93,13 @@ def mirror(widget: tk.Misc) -> None:
             widget.grid_columnconfigure(i, **{k: options[k] or ("" if k == "uniform" else 0)
                                               for k in keys})  # fmt: skip
     for child in widget.winfo_children():
-        if isinstance(child, tk.Toplevel):
-            continue
+        if not isinstance(child, tk.Toplevel):
+            mirror_one(child, columns)
+
+
+def mirror_one(child: tk.Misc, columns: int = 0) -> None:
+    """Mirror one widget and what is inside it; `columns`: its parent's grid width."""
+    if is_rtl():
         manager = child.winfo_manager()
         if manager == "pack":
             info = child.pack_info()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 import tkinter as tk
@@ -536,6 +537,37 @@ class SoundButton(PillButton):
                 )  # fmt: skip
 
 
+class CogButton(PillButton):
+    """A square button with a cog drawn on it: opens Settings when its tab is hidden."""
+
+    def __init__(
+        self, master: tk.Misc, themer: Themer, scale: float,
+        command: Callable[[], None], height: int = 32, parent_bg: str = "surface",
+    ):  # fmt: skip
+        self._scale = scale
+        super().__init__(
+            master, themer, scale, "", command, height=height, parent_bg=parent_bg,
+            min_width=height,
+        )  # fmt: skip
+
+    def _draw(self) -> None:
+        super()._draw()
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 4 or height < 4:
+            return
+        fill, color = self._colors()
+        u = min(width, height) * 0.29
+        cx, cy = width / 2, height / 2 + (1 if self._pressed else 0)
+        points = []
+        for tooth in range(8):
+            for turn, radius in ((-17, 0.72), (-9, 1.0), (9, 1.0), (17, 0.72)):
+                angle = math.radians(tooth * 45 + turn)
+                points += [cx + u * radius * math.cos(angle), cy + u * radius * math.sin(angle)]
+        self.create_polygon(points, fill=color, outline=color)
+        hole = 0.34 * u
+        self.create_oval(cx - hole, cy - hole, cx + hole, cy + hole, fill=fill, outline=fill)
+
+
 class CopyIcon(tk.Canvas):
     """Two overlapping sheets; a click copies `text` and shows a check mark for a moment."""
 
@@ -758,6 +790,8 @@ class ScrollFrame(tk.Frame):
         self.canvas.configure(yscrollcommand=self.vbar.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         self._bar_visible = False
+        self.room = 0  # how far down dragged cards reach
+        self.bar_at: float | None = None  # where the person dragged the bar: 0 left, 1 right
         self.inner.bind("<Configure>", lambda _e: self._refresh())
         self.canvas.bind("<Configure>", self._on_canvas)
         self.bind_all("<MouseWheel>", self._on_wheel, add="+")
@@ -769,16 +803,39 @@ class ScrollFrame(tk.Frame):
         self._refresh()
 
     def _refresh(self) -> None:
-        needed = self.inner.winfo_reqheight()
+        needed = max(self.inner.winfo_reqheight(), self.room)
+        self.canvas.itemconfigure(self._window, height=needed if self.room else 0)
         self.canvas.configure(scrollregion=(0, 0, self.inner.winfo_reqwidth(), needed))
         should_show = needed > self.canvas.winfo_height() > 1
         if should_show and not self._bar_visible:
-            self.vbar.pack(side="right", fill="y")
+            self._put_bar()
             self._bar_visible = True
         elif not should_show and self._bar_visible:
+            self.vbar.place_forget()
             self.vbar.pack_forget()
             self._bar_visible = False
             self.canvas.yview_moveto(0)
+
+    def set_bar(self, where: float | None) -> None:
+        """Move the scroll bar sideways; None puts it back in its own place."""
+        if where == self.bar_at:
+            return
+        self.bar_at = where
+        if self._bar_visible:
+            self.vbar.place_forget()
+            self.vbar.pack_forget()
+            self._put_bar()
+
+    def _put_bar(self) -> None:
+        """At an edge the bar has its own room; in between it lies over the content."""
+        where = self.bar_at
+        if where is None or where >= 0.97:
+            self.vbar.pack(side="right", fill="y", before=self.canvas)
+        elif where <= 0.03:
+            self.vbar.pack(side="left", fill="y", before=self.canvas)
+        else:
+            self.vbar.place(relx=where, rely=0, relheight=1, anchor="n")
+            tk.Misc.tkraise(self.vbar)
 
     def _pointer_inside(self, event: tk.Event) -> bool:
         try:

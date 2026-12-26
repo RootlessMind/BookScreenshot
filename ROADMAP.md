@@ -11,10 +11,9 @@ Planned ideas. Nothing here is promised for a particular version.
 - Use the app in more languages.
 
 ## Optional modules
-These are planned and not available yet.
+These are planned.
 
 | Module | Purpose |
 |---|---|
-| OCR | Extract searchable text from captured pages. |
 | Image Processing | Compare screenshots to find blank pages, duplicates and pages captured while the reader was still turning. |
 | Remote Monitoring | Monitor and manage capture sessions remotely. |

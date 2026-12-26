@@ -4,7 +4,7 @@ The watermarks are laid over the selected pages as transparent pictures. Every o
 and everything underneath the watermark (text, fonts, links, bookmarks), stays exactly as
 it was, so the file does not grow much and the text stays selectable.
 
-Uses the optional `pypdf` package (see `pdfsupport`). The rules, styles and rendering are the
+Uses the `pypdf` package. The rules, styles and rendering are the
 same ones used when a PDF is made from screenshots (`watermark`).
 """
 
@@ -32,14 +32,6 @@ Progress = Callable[[str, float | None], None]
 
 class PdfWatermarkError(Exception):
     """A problem the person can understand (shown as it is)."""
-
-
-def import_pypdf():
-    try:
-        import pypdf
-    except ImportError as exc:
-        raise PdfWatermarkError(tr("The PDF component (pypdf) is not installed.")) from exc
-    return pypdf
 
 
 def to_user_space(rotation: int, width: float, height: float):
@@ -161,7 +153,7 @@ def watermark_existing_pdf(
     progress: Progress = lambda _message, _fraction: None,
 ) -> wm.WatermarkResult:
     """Write a copy of `source` with the (enabled) `rules` applied; `source` is only read."""
-    pypdf = import_pypdf()
+    import pypdf
     source, destination = Path(source), Path(destination)
     if not source.is_file():
         raise PdfWatermarkError(tr("The PDF could not be found."))

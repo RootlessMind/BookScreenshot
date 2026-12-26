@@ -1,4 +1,4 @@
-"""Optional audio notifications (WAV built in; MP3/FLAC/OGG through optional miniaudio)."""
+"""Optional audio notifications (WAV built in; MP3/FLAC/OGG through miniaudio)."""
 
 from .events import SoundEvent
 from .service import AudioService
