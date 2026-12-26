@@ -6,8 +6,8 @@ Security fixes are provided for the latest release.
 
 | Version | Supported |
 |---|---|
-| 1.0.x | Yes |
-| Older than 1.0 | No |
+| 1.1.x | Yes |
+| Older than 1.1 | No |
 
 ## Reporting a Vulnerability
 
